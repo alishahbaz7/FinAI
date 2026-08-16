@@ -1,9 +1,9 @@
 # FinAI
 
-A personal portfolio review, forecasting, and stock-insight tool. See the
-[product roadmap](https://claude.ai/code/artifact/78b5e82b-97cc-43ff-a416-eabe1c2519a1)
-for the full plan — this repo currently implements **Phase 1: manual portfolio
-dashboard**.
+A personal portfolio review, forecasting, and stock-insight tool that runs
+locally on your own machine — your financial data never leaves it. See
+[ROADMAP.md](ROADMAP.md) for the full plan; this repo currently implements
+**Phase 1: manual portfolio dashboard**.
 
 ## Status
 
@@ -13,8 +13,9 @@ later phase once the toolchain for those is set up.
 
 ## Prerequisites
 
-You'll need Python 3.11+ and `pip`. On a fresh Mac, if `python3` isn't found,
-install the Xcode Command Line Tools first:
+You'll need Python 3.9+ and `pip` (developed and tested on 3.9.6, the version
+Apple's Command Line Tools ship). On a fresh Mac, if `python3` isn't found,
+install the Command Line Tools first:
 
 ```
 xcode-select --install
@@ -34,13 +35,16 @@ pip install -r requirements.txt
 Then, from the repo root, every time you want to start the app:
 
 ```
-source backend/.venv/bin/activate
 python3 main.py
 ```
 
-Open http://localhost:8000 — the dashboard is served directly by the
-backend. `Ctrl+C` to stop. `main.py` runs with auto-reload, so editing
-backend code picks up changes without restarting.
+That's it — no need to activate the virtualenv first, and no need to select
+an interpreter if you're clicking "Run" in an editor. `main.py` detects
+`backend/.venv` and re-executes itself with that interpreter automatically.
+
+It opens http://localhost:8000 in your browser on startup. `Ctrl+C` to stop.
+Auto-reload is on, so editing backend code picks up changes without a
+restart.
 
 ## Test it
 
@@ -75,9 +79,13 @@ and gitignored since it's personal financial data.
 - Average-cost holding aggregation per symbol (not FIFO/LIFO tax lots —
   correct for performance tracking, not for tax-lot-precise capital gains).
 - XIRR (money-weighted return) and absolute return, per-holding and
-  portfolio-wide.
+  portfolio-wide. Absolute return is measured against only the priced
+  portion of the portfolio, so an unpriced holding reads as "unknown"
+  rather than a spurious loss.
 - Realized vs. unrealized P&L.
 - Tolerant CSV import with per-row error reporting.
+- Broker holdings-statement (.xlsx) import for stocks and mutual funds,
+  with the statement type auto-detected from its header row.
 
 ## What's next (per the roadmap)
 

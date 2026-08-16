@@ -1,0 +1,162 @@
+# FinAI — Product Roadmap
+
+A personal portfolio review, forecasting, and stock-insight tool. Runs
+locally on your own machine; your financial data never leaves it.
+
+**Status:** Phase 1 complete (manual/statement-driven portfolio dashboard).
+
+---
+
+## Platform: one core, three shells
+
+Mobile → Windows → standalone EXE is a priority order, not three separate
+products. One web-based core, wrapped per target:
+
+| Layer | Choice | Covers | Why |
+|---|---|---|---|
+| UI core | React + TypeScript | All shells | One codebase; largest charting/table ecosystem. |
+| Mobile shell | Capacitor | Android first, iOS later | Wraps the same web core natively; mature secure-storage plugins. |
+| Windows / EXE shell | Tauri | Windows, later macOS/Linux | Ships a real `.exe` (~10MB, no bundled Chromium); the "worst case" fallback with no extra rework. |
+| Backend | Python (FastAPI) | All shells, shared | Best library support for data, indicators, and forecasting. |
+
+**Alternative:** Flutter gives mobile + Windows from one codebase with a more
+native feel, at the cost of a smaller finance/charting ecosystem and a second
+language alongside the Python backend.
+
+**Current implementation** is deliberately simpler than the above: a FastAPI
+backend serving a static HTML/JS frontend, no build step. The React/Tauri/
+Capacitor shells come in Phase 6 and reuse this same backend API unchanged.
+
+---
+
+## 1 · Portfolio review & performance
+
+| Area | What it does |
+|---|---|
+| Holdings sync | CAS (CDSL/NSDL) parsing; broker APIs (Kite Connect, Upstox, Angel One SmartAPI); manual CSV/XLSX import as the always-works fallback. |
+| Return metrics | XIRR and CAGR per holding and portfolio-wide; absolute vs. annualized; realized vs. unrealized. |
+| Risk metrics | Volatility, Sharpe ratio, max drawdown, sector & market-cap concentration, correlation across top holdings. |
+| Benchmark view | Portfolio return curve vs. Nifty 50 / Sensex / relevant sector index over the same window. |
+| Allocation map | Sector, market-cap, asset-class breakdown, with a flag when one position or sector dominates. |
+| Rebalancing nudges | Threshold-based alerts when allocation drifts past a band you set. |
+
+---
+
+## 2 · Trend forecasting across horizons
+
+Different horizons need different methods — one model faking all four is where
+most DIY tools quietly go wrong.
+
+| Horizon | Method | Rationale |
+|---|---|---|
+| 1 month | Technical momentum | RSI, MACD, moving-average crossovers, volume trend. Price action dominates. |
+| 3 months | Technical + catalysts | Momentum blended with earnings calendar, sector rotation, corporate actions. |
+| 6 months | Fundamentals-weighted | Earnings growth, valuation vs. history, macro backdrop outweigh chart patterns. |
+| 12 months | Valuation & cycle | Position in valuation range and economic cycle; scenario bands, not point forecasts. |
+
+Build order: transparent statistical baselines (moving-average trend, seasonal
+decomposition) **before** LSTM/gradient-boosted models — the baseline is
+auditable, which matters when a forecast is wrong. Every output renders as a
+**range with a confidence band**, never a single number.
+
+> **Honest framing:** no model — yours or a vendor's — reliably predicts stock
+> prices at these horizons. This is decision support (trend, momentum, scenario
+> context), not a prediction engine.
+
+---
+
+## 3 · Stock guidance & technical analysis
+
+- **Technical:** RSI, MACD, Bollinger Bands, support/resistance, volume-price
+  divergence, chart pattern flags — on an interactive candlestick chart.
+- **Fundamental:** P/E and P/B vs. sector median, ROE, debt-to-equity,
+  revenue/earnings growth trend, promoter holding change.
+- **Sentiment:** Lightweight NLP over recent news headlines and analyst rating
+  changes — a directional signal, clearly labeled as such.
+- **Peer view:** Same-sector comparison so numbers are read in context.
+
+---
+
+## Beyond the brief
+
+| Feature | What it adds |
+|---|---|
+| Goal-based tracking | Map holdings to real goals (retirement, house, education) with a required-SIP calculator per goal. |
+| Tax-aware views | LTCG/STCG split per holding, harvest-loss candidates flagged before March 31, 80C tracking. |
+| Risk profiling | A short questionnaire sets your risk band once; every alert is filtered against your actual tolerance. |
+| Natural-language Q&A | "How exposed am I to IT stocks?" answered by an LLM with your portfolio as retrieved context. |
+| Smart alerts | Price/volume triggers, earnings reminders, corporate actions (splits, dividends, buybacks). |
+| Explainability | Every insight links back to the numbers behind it — a "why" you can click into. |
+
+---
+
+## Data sources (India-first)
+
+| Need | Source | Access | Note |
+|---|---|---|---|
+| Holdings sync | Kite Connect / Upstox / Angel One SmartAPI | Paid / free tier | Kite charges a monthly API fee; Upstox and Angel One have free developer tiers. |
+| Consolidated statement | CDSL / NSDL CAS PDF | Free | Needs a PDF parser; covers all demat accounts in one file. |
+| Live/historical prices | Twelve Data, Alpha Vantage, or `yfinance` | Mixed | NSE has no stable free public API; scraping it directly is fragile. |
+| Mutual fund NAV | AMFI daily NAV file | Free | Plain-text daily file, simple to ingest on a schedule. |
+| Fundamentals | Screener.in (respect ToS) or paid (Tijori, Trendlyne) | Mixed | Check current terms before relying on it. |
+| News/sentiment | NewsAPI, financial press RSS | Free tier | Volume caps are fine for a daily-refresh personal tool. |
+
+---
+
+## Architecture
+
+```
+Clients                    API                  Jobs                    Store
+─────────────────────      ──────────────       ─────────────────       ──────────────────
+Mobile / Windows / EXE  →  FastAPI backend   →  Scheduler (cron)    →   SQLite (local-first)
+same UI, wrapped           auth, portfolio      nightly price, NAV,     or Postgres +
+per target                 calc, analysis,      and news refresh        TimescaleDB later
+                           forecast endpoints
+```
+
+Keep broker API keys and holdings encrypted at rest, and prefer **local-first
+storage** over an always-on cloud backend — it removes an entire class of
+hosting and liability concerns while the product is still being validated.
+
+---
+
+## Compliance
+
+Under SEBI's Investment Adviser Regulations, 2013, giving investment advice
+*to other people* for consideration requires registering as a Registered
+Investment Adviser. Building and using this for **your own** portfolio is
+unaffected — this only becomes relevant if you share it, sell it, or let
+someone else act on its output. Keep a visible "for personal, informational
+use only — not investment advice" label in the app regardless.
+
+---
+
+## Build phases
+
+| # | Phase | Est. | Key risk |
+|---|---|---|---|
+| 0 | Scope & data-source lock-in | ~1 week | Broker API approval delays — apply on day one. |
+| 1 | **MVP: manual portfolio dashboard** ✅ | 3–4 weeks | Return-metric edge cases (partial sells, bonus, splits). |
+| 2 | Live sync & automated refresh | 3–4 weeks | Broker rate limits — build backoff from the start. |
+| 3 | Technical analysis module | 3–4 weeks | Charting library touch performance on mobile. |
+| 4 | Forecasting engine v1 (statistical) | 4–5 weeks | Overfitting the illusion of accuracy — track every prediction vs. outcome. |
+| 5 | Insights, alerts & rebalancing | 3–4 weeks | Alert fatigue — default quiet, user-tuned thresholds. |
+| 6 | Packaging: EXE, Windows, mobile | 2–3 weeks | Windows SmartScreen flags unsigned EXEs — budget for a signing cert. |
+| 7 | ML forecasting & AI assistant | ongoing | Chasing model sophistication before the baseline proves itself. |
+
+### Phase 1 — what's actually built
+
+- Average-cost holding aggregation per symbol (not FIFO/LIFO tax lots —
+  correct for performance tracking, not tax-lot-precise capital gains).
+- XIRR (money-weighted return) and absolute return, per-holding and
+  portfolio-wide; realized vs. unrealized P&L.
+- Tolerant CSV import for broker tradebook exports, with per-row error
+  reporting instead of silent drops.
+- Broker holdings-statement (.xlsx) snapshot import for stocks and mutual
+  funds, auto-detected by header row, shown with the broker's own reported
+  returns/XIRR.
+
+### Next up (Phase 2)
+
+Broker API sync as an alternative to manual import, plus a scheduled price
+refresh so current values stop needing manual entry.
