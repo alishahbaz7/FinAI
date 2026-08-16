@@ -75,6 +75,7 @@ def build_portfolio_summary(
     unpriced_symbols: list[str] = []
 
     total_invested = 0.0
+    priced_invested = 0.0
     total_current_value = 0.0
     total_realized_pnl = 0.0
     total_unrealized_pnl = 0.0
@@ -139,14 +140,19 @@ def build_portfolio_summary(
         if current_value is not None:
             total_current_value += current_value
             total_unrealized_pnl += unrealized_gain or 0.0
+            priced_invested += cost_basis
 
     if total_current_value > 0:
         portfolio_cashflows.append((today, total_current_value))
     portfolio_xirr = xirr(portfolio_cashflows)
 
+    # Measured against only the priced portion of the portfolio — mixing in
+    # unpriced holdings' cost basis (with no current value to offset it)
+    # would understate the return, down to a spurious -100% if everything
+    # held were unpriced.
     absolute_return_pct = (
-        round((total_current_value - total_invested) / total_invested * 100, 2)
-        if total_invested > 0
+        round((total_current_value - priced_invested) / priced_invested * 100, 2)
+        if priced_invested > 0
         else None
     )
 

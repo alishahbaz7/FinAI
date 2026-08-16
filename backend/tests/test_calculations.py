@@ -54,3 +54,15 @@ def test_unpriced_symbol_is_flagged():
     summary = build_portfolio_summary(transactions, prices={}, today=date(2025, 3, 1))
     assert "ABC" in summary.unpriced_symbols
     assert summary.holdings[0].current_value is None
+
+
+def test_unpriced_holding_does_not_drag_down_absolute_return():
+    # A priced holding at breakeven, plus an unpriced holding, should not
+    # report a return of -100% just because the unpriced side has no
+    # current value to offset its cost basis.
+    transactions = [
+        Transaction(id="1", symbol="PRICED", date=date(2025, 1, 1), type="buy", quantity=10, price=100.0),
+        Transaction(id="2", symbol="UNPRICED", date=date(2025, 1, 1), type="buy", quantity=10, price=100.0),
+    ]
+    summary = build_portfolio_summary(transactions, prices={"PRICED": 100.0}, today=date(2025, 2, 1))
+    assert summary.absolute_return_pct == 0.0
