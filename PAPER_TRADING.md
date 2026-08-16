@@ -3,7 +3,9 @@
 **Proposal, technical design, and roadmap.**
 Scope: NSE + BSE cash equity first, F&O later. Local-first, single user.
 
-Companion to [ROADMAP.md](ROADMAP.md). Status: proposed, not yet built.
+Companion to [ROADMAP.md](ROADMAP.md). **Status: largely built** — see the
+build status in §11. The findings sections below are now backed by
+measurements from this codebase rather than by argument.
 
 ---
 
@@ -255,24 +257,45 @@ loudly:
   in the P&L breakdown on every single trade — gross P&L, charges, net P&L,
   and charges as a % of gross.
 
-```yaml
-# backend/app/sim/config/charges.yml
-- effective_from: 2025-04-01
-  segment: equity
-  products:
-    CNC:
-      brokerage: {type: zero}
-      stt: {buy: 0.001, sell: 0.001}
-      exchange_txn: {NSE: 0.0000307, BSE: 0.0000375}
-      sebi_turnover: 0.000001
-      stamp_duty: {buy: 0.00015}
-      gst: {rate: 0.18, on: [brokerage, exchange_txn, sebi_turnover]}
-      dp_charge: {per_scrip_per_day: 15.34, on: sell}
-    MIS:
-      brokerage: {type: min_of_pct_or_flat, pct: 0.0003, flat: 20}
-      stt: {sell: 0.00025}
-      ...
+Rates are data, not code, and each schedule carries an `effective_from` so a
+backtest over 2023 uses 2023 rates. JSON rather than YAML, to avoid a PyYAML
+dependency for a file this simple:
+
+```json
+// backend/app/sim/config/charges.json — CNC abridged; MIS follows the same shape
+{
+  "schedules": [
+    {
+      "effective_from": "2025-04-01",
+      "segment": "equity",
+      "source": "zerodha.com/charges, verified 2026-08-16",
+      "products": {
+        "CNC": {
+          "description": "Equity delivery",
+          "brokerage": {"type": "zero", "round": "paisa"},
+          "stt": {"buy": 0.001, "sell": 0.001, "round": "rupee"},
+          "exchange_txn": {"NSE": 3.07e-05, "BSE": 3.75e-05, "round": "paisa"},
+          "sebi_turnover": {"rate": 1e-06, "round": "paisa"},
+          "ipft": {"NSE": 1e-09, "BSE": 1e-09, "round": "paisa"},
+          "stamp_duty": {"buy": 0.00015, "round": "rupee"},
+          "gst": {"rate": 0.18,
+                  "on": ["brokerage", "exchange_txn", "sebi_turnover", "ipft"],
+                  "round": "paisa"},
+          "dp_charge": {"amount": 15.34, "on": "sell", "basis": "per_scrip_per_day"}
+        }
+      }
+    }
+  ]
+}
 ```
+
+`round` carries real weight: STT and stamp duty round to the rupee on a
+contract note while the rest go to the paisa, and reproducing that is the
+difference between matching a broker's number and merely approximating it.
+
+A trade dated before the earliest schedule still computes, but comes back
+`approximated=true` so the UI can flag it. Older periods need their rates
+verified against a contract note from that period — not guessed.
 
 ### 4.4 Accounting, margin, settlement
 
@@ -567,10 +590,10 @@ backend/app/
     engine.py          # MatchingEngine — the fill algorithm (§4.2)
     orders.py          # Order/Fill models, state machine, validation & rejections
     portfolio.py       # cash ledger, positions, margin, settlement, square-off
-    charges.py         # cost model; loads versioned charges.yml
+    charges.py         # cost model; loads versioned charges.json
     corporate.py       # split/bonus/dividend adjustment
     session.py         # a paper-trading session: account + clock + feed + engine
-    config/charges.yml
+    config/charges.json
   analysis/
     pivots.py          # ATR-scaled ZigZag → swing points
     levels.py          # support/resistance clustering, trendlines, channels
@@ -672,7 +695,7 @@ every downstream number inherits its errors.
 - **Lookahead audit** — a strategy that (illegally) reads the current bar's
   close must produce *identical* results to one that doesn't, or the engine is
   leaking the future. Run this in CI on every commit.
-- **Cost-model regression** — charges.yml versions locked with dated fixtures.
+- **Cost-model regression** — charges.json versions locked with dated fixtures.
 - **Determinism** — same seed, same data, same inputs → byte-identical output.
   Non-deterministic backtests can't be debugged.
 - **Corporate-action tests** — a split spanning a held position.
@@ -693,6 +716,33 @@ the estimates below are what *remains*:
 - ✅ **Cost model** (`app/sim/charges.py`) — itemised statutory charges,
   versioned rate cards, breakeven solver, 24 golden tests. Exposed at
   `/api/charges/estimate` and `/api/charges/schedule`.
+- ✅ **Paper trading** (`app/sim/paper.py`) — orders, pessimistic fills,
+  positions and cash derived from an immutable fill log. UI at the Paper
+  Trading tab.
+- ✅ **Journal & scorecard** (`app/scorecard.py`) — S4. FIFO trade matching,
+  expectancy in R, plan adherence, behavioural flags.
+- ✅ **Corporate-action guard** (`app/corporate.py`) — discontinuities beyond
+  NSE's widest price band are flagged and excluded from base-rate windows.
+- ✅ **Replay** (`app/sim/replay.py`) — S3. Server-side hidden right edge,
+  step/seek, fills on the next bar. Replay tab.
+- ✅ **Intraday candles** (`app/intraday.py`) — S0. `openchart` was spiked and
+  **does not work** (zero rows at every interval; the NSE endpoint it wraps has
+  changed), so the feed is yfinance with its real ceilings encoded: 1m/7d,
+  5m–30m/60d, 1h/730d. Over-long requests are clamped and the clamp reported.
+- ✅ **Patterns & regime** (`app/patterns.py`) — S5. ATR-scaled ZigZag pivots,
+  double tops/bottoms, head and shoulders, triangles, trend/volatility regime.
+  Each pattern carries its pivots and an invalidation level.
+- ✅ **Candlesticks** (`app/candlesticks.py`) — all 34 formations from the
+  standard cheat sheet as explicit rules, each registered with the base-rate
+  engine and each measured. Marked on the chart.
+- ✅ **Fundamentals** (`app/fundamentals.py`) — valuation, ROE/ROCE computed
+  from the statements, growth. Every derived ratio states its formula.
+- ✅ **Capital-gains tax** (`app/tax.py`) — STCG/LTCG, the twelve-month
+  cliff, correct loss set-off asymmetry. Built, not yet on a screen.
+- ✅ **Base-rate engine** (`app/baserate.py`) — §3, built. Twelve setups
+  mirroring the signals `analysis.py` emits, edge-triggered occurrence
+  detection, forward outcomes net of charges, a shared baseline, and a
+  two-sided binomial significance test. `/api/baserates/{symbol}`.
 - ✅ **Daily bar cache** (`app/market_data.py`) — SQLite `price_bars` with a
   pluggable provider, staleness handling; plus `app/indicators.py`,
   `app/analysis.py`, `app/symbols.py` from the Phase 3 TA work. That covers a
@@ -705,7 +755,7 @@ the estimates below are what *remains*:
 | **S2** | Paper trading UI | `lightweight-charts` candles, order ticket, blotters, positions, day P&L with itemised charges | 2–3 wk | Chart perf with minute data over long ranges — windowed loading from the start |
 | **S3** | Replay / time machine | ReplayClock, seek/speed/step, hard-hidden right edge, server-side clamping | 1–2 wk | Any hindsight leak invalidates the whole training premise |
 | **S4** | Journal & scorecard | Enforced thesis, auto-forensics, expectancy/adherence/behavioural metrics, breakdowns by tag & regime | 2 wk | Friction fatigue — thesis entry must be ≤15 seconds or it gets abandoned |
-| **S5** | Chart intelligence | *Indicators, support/resistance and per-signal reasoning done.* Remaining: ATR-scaled pivots, Tier-2 named patterns, Tier-3 regime, gated candlesticks, **base-rate engine** (§3) | 2–3 wk | Signal spam. The gate is the feature; ship it conservative and loosen later |
+| **S5** | Chart intelligence | *Indicators, support/resistance, per-signal reasoning and the base-rate engine (§3) done.* Remaining: ATR-scaled pivots, Tier-2 named patterns, Tier-3 regime, gated candlesticks | 1–2 wk | Signal spam. The gate is the feature; ship it conservative and loosen later |
 | **S6** | Strategy bridge | Strategy interface, headless backtest on the same engine, walk-forward validation, paper-run a rule beside yourself | 3–4 wk | Overfitting. Walk-forward + OOS is mandatory, not optional |
 | **S7** | Drills & curriculum | Hidden-right-edge, blind bar-by-bar, crisis replays, mastery gates | 2 wk | — |
 | **S8** | F&O simulation | Options chain, greeks, SPAN+exposure margin, expiry/assignment, lot sizes, ban list | 4–6 wk | Margin modelling is genuinely hard. Defer until cash equity is solid |
@@ -719,6 +769,40 @@ and is the point at which real daily practice can start.
 Resist building S2 first. The UI is the fun part and the temptation is real,
 but an engine built to satisfy a UI acquires exactly the shortcuts in §2.3.
 Build S1 headless, prove it with golden tests, *then* draw pictures on it.
+
+---
+
+## 11a · What the measurements actually found
+
+Recorded here because it contradicts §3's optimism, and the evidence should
+outrank the plan.
+
+**Three families, none with an edge.** 12 indicator setups, chart patterns,
+and 34 candlestick formations, across 7–8 major symbols at 1/5/20/60/120-day
+horizons. Raw p-values flag roughly what chance predicts; after
+Benjamini-Hochberg correction, **zero survive**. Several apparent winners
+pointed opposite to the direction their own setup implies.
+
+**Conditioning does not rescue them — it exhausts the sample.** Testing the
+textbook claim properly (reversal pattern, in the opposing trend, on ≥1.5×
+volume, at the range extreme) on ten years of RELIANCE:
+
+| Condition | Testable combos | Median n | Survive FDR |
+|---|---|---|---|
+| Pattern alone | 236 | 77 | 1 (wrong direction) |
+| + right trend | 70 | 32 | 0 |
+| + volume | **0** | — | 0 |
+| + range extreme | 0 | — | 0 |
+
+"Bullish engulfing in a downtrend on high volume near the lows" happens
+**four times in a decade**; a hammer in that full context, zero. The strict
+version of the textbook setup is not merely unproven, it is
+**unfalsifiable** — too rare to ever accumulate evidence either way.
+
+**What does show up is holding period.** Unconditional win rate net of all
+charges rises from ~43% at one day to 65–70% at 120 days. That is why §6's
+skill loop (journal, expectancy in R, plan adherence) is the part worth
+building on, and why forecasting stays deprioritised.
 
 ---
 
@@ -747,13 +831,28 @@ The base-rate engine has jumped the queue: it needs only bars + signals +
 costs, all three of which are now in the repo, and it is the single feature
 that most advances the teaching mission.
 
-1. **Base-rate engine** (§3) — take the `Signal` objects `app/analysis.py`
-   already emits and, for each one, scan that symbol's history for prior
-   occurrences and report what happened next, net of charges. Turns every
-   existing signal from an assertion into a measured statistic. Reuses
-   `charges.round_trip()` directly. **Highest value per unit of work in the
-   whole plan.**
-2. **Charge-aware portfolio views** — feed `charges.py` into the existing
+~~1. Base-rate engine~~ — **done** (`app/baserate.py`).
+
+Its first real finding is worth recording: over ten years of RELIANCE, **not
+one of the twelve setups clears the significance bar**, and across TCS,
+HDFCBANK, INFY and the Nifty only one does — about what pure chance predicts
+from that many tests. Before building more signal detectors, that result
+should temper how much any of them are trusted. It also raises the priority
+of §6 (the skill loop): if the edge isn't in the indicators, it's in
+position sizing, risk control and execution discipline, which is exactly
+what the journal and scorecard measure.
+
+**Corporate actions are smaller than feared.** Measured, not assumed: scanning
+ten years for >35% single-day gaps across IRCTC (1:5 split), NESTLEIND (1:10),
+INFY and ITC (bonus issues) finds **zero** — Yahoo serves split- and
+bonus-adjusted prices at source. Only TMPV shows one, a −40% step on
+2025-10-14, which is the Tata Motors **demerger**: value genuinely left the
+entity, so no back-adjustment is even correct. So the job is not "rebuild
+history"; it is "detect a discontinuity and stop counting it as a market
+move" — which matters because a setup firing in the 20 sessions before that
+date currently books a fake −40% into its base rate.
+
+1. **Charge-aware portfolio views** — feed `charges.py` into the existing
    dashboard so cost basis, realised P&L and breakeven are true rather than
    gross. Small, and it makes the numbers you already look at honest.
 3. **Minute bars + bhavcopy** — the rest of S0. Blocks the engine; nothing

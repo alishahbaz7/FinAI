@@ -11,6 +11,7 @@ logic is testable without touching the network, and swapping yfinance for a
 broker API later touches only `_yfinance_provider`.
 """
 
+import math
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -166,6 +167,20 @@ def _yfinance_provider(symbol: str, lookback_days: int) -> list[Bar]:
     for index, row in history.iterrows():
         bar_date = index.date() if hasattr(index, "date") else datetime.fromisoformat(str(index)).date()
         try:
+            prices = (row["Open"], row["High"], row["Low"], row["Close"])
+            # A NaN price is a data gap — routine on thinly traded BSE
+            # symbols, which quote a session with no trades. It has to be
+            # tested for explicitly because float(nan) does not raise: left
+            # alone the NaN reaches SQLite as NULL, fails the NOT NULL
+            # constraint, and takes the entire fetch down with it.
+            if any(p is None or math.isnan(float(p)) for p in prices):
+                continue
+
+            volume = row.get("Volume", 0)
+            volume = (
+                0.0 if volume is None or math.isnan(float(volume)) else float(volume)
+            )
+
             bars.append(
                 Bar(
                     date=bar_date,
@@ -173,12 +188,10 @@ def _yfinance_provider(symbol: str, lookback_days: int) -> list[Bar]:
                     high=float(row["High"]),
                     low=float(row["Low"]),
                     close=float(row["Close"]),
-                    volume=float(row.get("Volume", 0) or 0),
+                    volume=volume,
                 )
             )
         except (TypeError, ValueError):
-            # A row with a null price is a data gap, not a reason to fail the
-            # whole fetch.
             continue
     return bars
 

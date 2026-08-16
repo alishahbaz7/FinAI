@@ -10,6 +10,7 @@ import pytest
 
 from app.baserate import (
     MIN_OCCURRENCES,
+    SETUPS,
     SETUPS_BY_KEY,
     Setup,
     _binomial_p_value,
@@ -238,6 +239,19 @@ def test_a_setup_that_only_ever_precedes_gains_beats_the_baseline():
     assert "edge in the expected direction" in result.note
 
 
+def test_a_short_history_still_gets_a_real_baseline():
+    # A recently listed company has fewer bars than the 200-bar warmup. The
+    # baseline must not silently collapse to zero samples, which would make
+    # every edge a comparison against nothing.
+    closes = [100.0 + (i % 9) * 0.7 for i in range(191)]
+    bars = _series(closes)
+
+    result = base_rates(bars, horizons=(5,))[0]
+
+    assert result.horizons[0].baseline_samples > 50
+    assert result.horizons[0].baseline_win_rate_pct >= 0
+
+
 def test_baseline_is_shared_across_setups_for_the_same_horizon():
     closes = [100.0 + i * 0.05 for i in range(400)]
     bars = _series(closes)
@@ -272,7 +286,7 @@ def test_every_setup_runs_over_a_real_length_series():
 
     results = base_rates(bars)
 
-    assert len(results) == len(SETUPS_BY_KEY)
+    assert len(results) == len(SETUPS)
     for result in results:
         assert result.note
         assert result.verdict in {
@@ -281,7 +295,7 @@ def test_every_setup_runs_over_a_real_length_series():
             "no measurable edge",
             "insufficient data",
         }
-        assert [h.horizon_days for h in result.horizons] == [5, 10, 20]
+        assert [h.horizon_days for h in result.horizons] == [1, 5, 20, 60, 120]
 
 
 def test_every_setup_maps_to_a_signal_the_analysis_module_emits():
@@ -291,7 +305,12 @@ def test_every_setup_maps_to_a_signal_the_analysis_module_emits():
     bars = _series(closes)
     signal_names = {s.name for s in build_signals(bars, build_indicators(bars))}
 
+    # Candlestick setups mirror no indicator signal by design, so only the
+    # indicator family is checked for the mapping.
     for setup in available_setups():
+        if setup["signal_name"] is None:
+            assert setup["key"].startswith("candle_"), setup["key"]
+            continue
         assert setup["signal_name"] in signal_names, setup["key"]
 
 
@@ -303,3 +322,135 @@ def test_unknown_setup_key_raises():
 def test_empty_history_raises_rather_than_returning_zeroes():
     with pytest.raises(ValueError):
         base_rates([])
+
+
+# -- API --------------------------------------------------------------------
+
+
+def _client(monkeypatch, bars):
+    from fastapi.testclient import TestClient
+
+    from app import market_data
+    from app.main import app
+
+    monkeypatch.setattr(market_data, "get_bars", lambda *a, **k: bars)
+    return TestClient(app)
+
+
+def test_setups_endpoint_lists_every_measurable_setup():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).get("/api/baserates/setups")
+    assert response.status_code == 200
+    assert {s["key"] for s in response.json()} == set(SETUPS_BY_KEY)
+
+
+def test_symbol_endpoint_returns_base_rates_strongest_evidence_first(monkeypatch):
+    bars = _series([100.0 + (i % 23) - (i % 7) * 0.5 for i in range(500)])
+    response = _client(monkeypatch, bars).get("/api/baserates/RELIANCE.NS")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == len(SETUPS)
+
+    # Unmeasurable setups sort last however large their apparent gap.
+    sufficiency = [r["sufficient"] for r in body]
+    assert sufficiency == sorted(sufficiency, reverse=True)
+
+
+def test_symbol_endpoint_can_filter_to_setups_firing_now(monkeypatch):
+    bars = _series([300.0 - i * 0.8 for i in range(300)])
+    response = _client(monkeypatch, bars).get(
+        "/api/baserates/FALLING.NS", params={"firing_only": True}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body  # a sustained decline fires something
+    assert all(r["firing_now"] for r in body)
+
+
+def test_symbol_endpoint_404s_when_there_is_no_history(monkeypatch):
+    response = _client(monkeypatch, []).get("/api/baserates/NOSUCH.NS")
+    assert response.status_code == 404
+
+
+def test_candlestick_patterns_are_registered_as_measurable_setups():
+    # A hammer with no measured hit rate is folklore. Every formation in the
+    # cheat sheet is base-rateable through the same machinery.
+    from app.baserate import CANDLE_SETUPS
+    from app.candlesticks import PATTERNS
+
+    assert len(CANDLE_SETUPS) == len(PATTERNS)
+    assert all(s.key.startswith("candle_") for s in CANDLE_SETUPS)
+    assert all(s.signal_name is None for s in CANDLE_SETUPS)
+
+
+def test_candlestick_setups_can_be_measured_over_a_real_series():
+    from app.baserate import CANDLE_SETUPS
+
+    closes = [100.0 + (i % 17) - (i % 5) * 0.8 for i in range(600)]
+    bars = _series(closes)
+    results = base_rates(bars, setups=list(CANDLE_SETUPS)[:6], horizons=(5,))
+
+    assert len(results) == 6
+    for r in results:
+        assert r.verdict in {"supports", "contradicts", "no measurable edge", "insufficient data"}
+
+
+# -- conditioned candlestick setups -----------------------------------------
+
+
+def test_conditioning_narrows_the_setup_family():
+    from app.baserate import CONDITION_LEVELS, conditioned_candle_setups
+
+    raw = conditioned_candle_setups("raw")
+    trend = conditioned_candle_setups("trend")
+    # Neutral formations make no directional claim, so there is no "right"
+    # trend for them and they drop out once conditioning starts.
+    assert len(raw) > len(trend)
+    assert all(s.direction != "neutral" for s in trend)
+    assert set(CONDITION_LEVELS) == {"raw", "trend", "trend_volume", "trend_volume_extreme"}
+
+
+def test_an_unknown_condition_level_is_rejected():
+    from app.baserate import conditioned_candle_setups
+
+    with pytest.raises(ValueError, match="unknown condition level"):
+        conditioned_candle_setups("at_support_on_a_tuesday")
+
+
+def test_each_condition_fires_no_more_often_than_the_looser_one():
+    # The whole point of the study: conditioning is a strict filter, so a
+    # tighter level can never produce more occurrences than a looser one.
+    from app.baserate import _indicators, _occurrences, conditioned_candle_setups
+
+    closes = [100.0 + (i % 19) - (i % 7) * 1.1 for i in range(700)]
+    volumes = [10_000.0 * (2.2 if i % 11 == 0 else 0.8) for i in range(700)]
+    bars = _series(closes, volumes=volumes)
+    ind = _indicators(bars)
+
+    by_level = {}
+    for level in ("raw", "trend", "trend_volume", "trend_volume_extreme"):
+        counts = {}
+        for setup in conditioned_candle_setups(level):
+            key = setup.key.split("__")[0]
+            counts[key] = len(_occurrences(setup, ind))
+        by_level[level] = counts
+
+    for key in by_level["trend"]:
+        assert by_level["trend"][key] <= by_level["raw"][key], key
+        assert by_level["trend_volume"][key] <= by_level["trend"][key], key
+        assert by_level["trend_volume_extreme"][key] <= by_level["trend_volume"][key], key
+
+
+def test_volume_confirmation_actually_filters_on_volume():
+    from app.baserate import _volume_ratio
+
+    quiet = _series([100.0 + (i % 5) for i in range(60)], volumes=[1_000.0] * 60)
+    assert _volume_ratio(quiet, 40) == pytest.approx(1.0, abs=0.2)
+
+    spike = _series([100.0 + (i % 5) for i in range(60)], volumes=[1_000.0] * 59 + [10_000.0])
+    assert _volume_ratio(spike, 59) > 5

@@ -53,7 +53,7 @@
       <button class="nav-item" data-page="stocks"><svg class="icon"><use href="#i-trend"/></svg>Stocks</button>
       <button class="nav-item" data-page="mf"><svg class="icon"><use href="#i-bank"/></svg>Mutual Funds</button>
       <button class="nav-item" data-page="transactions"><svg class="icon"><use href="#i-receipt"/></svg>Transactions</button>
-      <button class="nav-item" data-page="analysis"><svg class="icon"><use href="#i-analytics"/></svg>Analysis</button>
+      <button class="nav-item" data-page="paper"><svg class="icon"><use href="#i-analytics"/></svg>Analysis</button>
       <button class="nav-item" data-page="import"><svg class="icon"><use href="#i-upload"/></svg>Import</button>
     </div>
 
@@ -324,102 +324,205 @@
     </section>
 
     <!-- ============ Analysis ============ -->
-    <section class="page" id="page-analysis">
+    <section class="page" id="page-paper">
       <div class="page-head">
         <div>
           <h1 class="page-title">Analysis</h1>
-          <p class="page-sub">Technical analysis, charting, and forecasting.</p>
+          <p class="page-sub">
+            Chart, fundamentals and structure in one place — with a live paper
+            book attached. Switch to Replay to trade a past date with the
+            future hidden.
+          </p>
+        </div>
+        <div class="toolbar-left">
+          <div class="mode-switch" id="paperMode">
+            <button class="mode-btn active" data-mode="live">Live</button>
+            <button class="mode-btn" data-mode="replay">Replay</button>
+          </div>
+          <button class="btn btn-outline btn-sm" id="paperCapitalBtn">Capital</button>
+          <button class="btn btn-ghost btn-sm" id="paperResetBtn">Reset</button>
         </div>
       </div>
+
+      <div class="kpi-grid" id="paperStats"></div>
+
       <div class="card">
         <div class="card-body">
-          <div class="table-toolbar">
-            <div class="toolbar-left">
-              <input class="filter-input" id="analysisSymbol" list="analysisSymbolList"
-                     placeholder="Ticker, e.g. RELIANCE.NS" aria-label="Ticker to analyse" />
-              <datalist id="analysisSymbolList"></datalist>
-              <button class="btn btn-primary btn-sm" id="analysisRun">Analyse</button>
-              <button class="btn btn-outline btn-sm" id="analysisRefresh" title="Refetch prices, bypassing the cache">Refresh data</button>
-            </div>
-            <div class="toolbar-left" id="analysisHoldingChips"></div>
+          <div class="field search-field" style="max-width:420px">
+            <input id="paperSymbolSearch" placeholder="Search a company or ticker…"
+                   aria-label="Search for a stock" autocomplete="off" />
+            <div class="search-results" id="paperSymbolResults" hidden></div>
           </div>
-          <p class="hint" id="analysisHint">
-            Pick one of your holdings above, or type any ticker. Indian symbols need an exchange
-            suffix — <span class="mono">.NS</span> for NSE, <span class="mono">.BO</span> for BSE.
-          </p>
-          <p class="form-msg" id="analysisMsg" role="status"></p>
+          <div class="toolbar-left" id="paperQuickPicks"></div>
+          <p class="form-msg" id="paperModeMsg" role="status" aria-live="polite"></p>
         </div>
       </div>
 
-      <div id="analysisResult" hidden>
-        <div class="kpi-grid">
-          <div class="card kpi">
-            <div class="kpi-label">Last Close</div>
-            <div class="kpi-value" id="anLastClose">—</div>
-            <div class="kpi-foot" id="anChange">—</div>
-          </div>
-          <div class="card kpi">
-            <div class="kpi-label">Period High</div>
-            <div class="kpi-value" id="anHigh">—</div>
-            <div class="kpi-foot" id="anHighFoot">—</div>
-          </div>
-          <div class="card kpi">
-            <div class="kpi-label">Period Low</div>
-            <div class="kpi-value" id="anLow">—</div>
-            <div class="kpi-foot" id="anLowFoot">—</div>
-          </div>
-          <div class="card kpi">
-            <div class="kpi-label">RSI (14)</div>
-            <div class="kpi-value" id="anRsi">—</div>
-            <div class="kpi-foot" id="anRsiFoot">—</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <span class="card-title" id="anChartTitle">Price</span>
-            <div class="toolbar-left" id="anOverlayToggles"></div>
-          </div>
+      <!-- Terminal: chart on the left, order ticket on the right -->
+      <div class="terminal" id="paperTerminal" hidden>
+        <div class="card terminal-main">
           <div class="card-body">
-            <div id="anChart" style="height:380px"></div>
-            <div id="anVolumeChart" style="height:110px;margin-top:8px"></div>
+            <div class="quote-head">
+              <div>
+                <div class="quote-sym">
+                  <span id="paperQuoteSymbol">—</span>
+                  <select id="paperExchange" class="exch-select" aria-label="Exchange">
+                    <option value="NSE" selected>NSE</option>
+                    <option value="BSE">BSE</option>
+                  </select>
+                </div>
+                <div class="quote-name" id="paperQuoteName"></div>
+                <div class="quote-price">
+                  <span id="paperQuotePrice">—</span>
+                  <span id="paperQuoteChange" class="quote-change"></span>
+                </div>
+                <div class="quote-sub" id="paperQuoteSub"></div>
+              </div>
+            </div>
+
+            <div id="paperStockChart" style="height:330px"></div>
+
+            <div class="range-row" id="paperRangeBtns">
+              <button class="range-btn" data-range="22">1M</button>
+              <button class="range-btn" data-range="66">3M</button>
+              <button class="range-btn active" data-range="132">6M</button>
+              <button class="range-btn" data-range="250">1Y</button>
+              <button class="range-btn" data-range="750">3Y</button>
+              <button class="range-btn" data-range="1250">5Y</button>
+              <button class="range-btn" data-range="9999">All</button>
+            </div>
+            <div class="overlay-row" id="paperOverlays">
+              <button class="chip-btn" data-overlay="sma_50">50-day</button>
+              <button class="chip-btn" data-overlay="sma_200">200-day</button>
+              <button class="chip-btn" data-overlay="ema_20">EMA 20</button>
+              <button class="chip-btn" data-overlay="bollinger">Bollinger</button>
+              <button class="chip-btn" data-overlay="volume">Volume</button>
+              <button class="chip-btn" data-overlay="patterns">Chart patterns</button>
+              <button class="chip-btn" data-overlay="candles">Candlesticks</button>
+            </div>
+            <div id="paperVolumeChart" style="height:90px" hidden></div>
+            <p class="hint" id="paperRangeNote"></p>
+
+            <div id="paperFacts" class="fact-groups"></div>
+            <div id="paperSummary"></div>
+            <div id="paperSignals"></div>
+            <div id="paperPatterns"></div>
           </div>
         </div>
 
-        <div class="grid-1-2">
-          <div class="card">
-            <div class="card-head"><span class="card-title">Signals</span></div>
-            <div class="card-body">
-              <p class="hint" id="anSummaryNote"></p>
-              <div id="anSignals"></div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><span class="card-title">Levels</span></div>
-            <div class="card-body">
-              <div id="anLevels"></div>
-              <p class="hint">
-                Recent swing highs and lows, not predictions. A level only matters
-                until price closes decisively through it.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
+        <div class="card terminal-side">
           <div class="card-body">
-            <p class="hint" style="margin:0">
-              Indicators are computed locally from cached price bars, so every number here can be
-              traced to its inputs. Signals describe what the indicators say — they are not advice,
-              and no buy or sell recommendation is implied. For personal, informational use only.
-            </p>
+            <div class="side-tabs">
+              <button class="side-tab buy active" data-side="buy">BUY</button>
+              <button class="side-tab sell" data-side="sell">SELL</button>
+            </div>
+
+            <div class="chip-row" id="paperProductRow">
+              <button class="chip-btn active" data-product="CNC">Delivery</button>
+              <button class="chip-btn" data-product="MIS">Intraday</button>
+            </div>
+
+            <div class="ticket-row">
+              <label for="paperQty">Qty</label>
+              <input id="paperQty" type="number" min="1" step="1" value="1" />
+            </div>
+
+            <div class="ticket-row">
+              <label for="paperOrderType">Price</label>
+              <div class="ticket-price">
+                <select id="paperOrderType" aria-label="Order type">
+                  <option value="MARKET" selected>Market</option>
+                  <option value="LIMIT">Limit</option>
+                </select>
+                <input id="paperLimit" type="number" min="0.01" step="0.05"
+                       placeholder="Limit price" hidden />
+              </div>
+            </div>
+
+            <div class="ticket-row">
+              <label for="paperTarget">Target</label>
+              <input id="paperTarget" type="number" min="0.01" step="0.05" placeholder="optional" />
+            </div>
+            <div class="ticket-row">
+              <label for="paperStop">Stop</label>
+              <input id="paperStop" type="number" min="0.01" step="0.05" placeholder="optional" />
+            </div>
+
+            <div class="ticket-why">
+              <label for="paperRationale">Why this trade?</label>
+              <textarea id="paperRationale" rows="2"
+                        placeholder="Reviewed later against what happened."></textarea>
+            </div>
+
+            <div id="paperPreview" class="preview-box"></div>
+
+            <div class="ticket-foot">
+              <span>Balance <b id="paperBalance">—</b></span>
+              <span>Approx. req. <b id="paperRequired">—</b></span>
+            </div>
+
+            <button class="btn-order buy" id="paperSubmit">Buy</button>
+            <p class="form-msg" id="paperOrderMsg" role="status" aria-live="polite"></p>
           </div>
+        </div>
+      </div>
+
+      <!-- Fundamentals -->
+      <div class="card" id="paperFundamentalsCard" hidden>
+        <div class="card-head">
+          <div class="card-title">Fundamentals</div>
+          <span class="card-sub" id="paperFundSub"></span>
+        </div>
+        <div class="card-body">
+          <div id="paperFundGrid" class="fund-grid"></div>
+          <details id="paperAboutWrap" class="about-wrap">
+            <summary>About the business</summary>
+            <p id="paperAbout" class="about-text"></p>
+          </details>
+        </div>
+      </div>
+
+      <!-- Replay clock, shown only in replay mode -->
+      <div class="card" id="paperReplayBar" hidden>
+        <div class="card-body replay-bar">
+          <div>
+            <span class="info-label">Session date</span>
+            <b id="replayDate">—</b>
+            <span class="name-sub" id="replayProgress"></span>
+          </div>
+          <div class="toolbar-left">
+            <button class="btn btn-outline btn-sm" data-step="1">Next bar</button>
+            <button class="btn btn-outline btn-sm" data-step="5">+5</button>
+            <button class="btn btn-outline btn-sm" data-step="20">+20</button>
+            <button class="btn btn-ghost btn-sm" data-step="60">+60</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><div class="card-title">Positions</div></div>
+          <div class="card-body table-wrap" id="paperPositions"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">Trade log</div></div>
+          <div class="card-body table-wrap" id="paperFills"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Scorecard</div>
+          <span class="card-sub" id="paperScorecardNote"></span>
+        </div>
+        <div class="card-body">
+          <div class="kpi-grid kpi-grid-3" id="paperScoreStats"></div>
+          <div id="paperFlags"></div>
+          <div class="table-wrap" id="paperClosedTrades"></div>
         </div>
       </div>
     </section>
 
-    <!-- ============ Import ============ -->
     <section class="page" id="page-import">
       <div class="page-head">
         <div>
@@ -480,7 +583,7 @@
   <button class="bottom-nav-item active" data-page="dashboard"><svg class="icon"><use href="#i-grid"/></svg><span>Dashboard</span></button>
   <button class="bottom-nav-item" data-page="stocks"><svg class="icon"><use href="#i-trend"/></svg><span>Stocks</span></button>
   <button class="bottom-nav-item" data-page="mf"><svg class="icon"><use href="#i-bank"/></svg><span>Funds</span></button>
-  <button class="bottom-nav-item" data-page="transactions"><svg class="icon"><use href="#i-receipt"/></svg><span>Log</span></button>
+  <button class="bottom-nav-item" data-page="paper"><svg class="icon"><use href="#i-analytics"/></svg><span>Analysis</span></button>
   <button class="bottom-nav-item" data-page="import"><svg class="icon"><use href="#i-upload"/></svg><span>Import</span></button>
 </nav>
 

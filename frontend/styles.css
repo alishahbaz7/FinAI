@@ -639,3 +639,359 @@ table.data tbody tr.group-row td {
   .field-row { grid-template-columns: 1fr; }
   .kpi-value { font-size: 26px; }
 }
+
+/* ============ Paper trading ============ */
+
+/* Anchors the symbol-search dropdown. */
+.field { position: relative; }
+
+/* .field input/select are already styled; textarea is not. */
+.field textarea {
+  width: 100%; background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant); border-radius: var(--radius);
+  padding: 10px 12px; color: var(--on-surface); font: inherit; font-size: 13.5px;
+  resize: vertical;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.field textarea::placeholder { color: var(--text-faint); }
+.field textarea:focus {
+  outline: none; border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(173, 198, 255, 0.18);
+}
+
+.table-wrap { overflow-x: auto; }
+
+/* Symbol search dropdown -------------------------------------------------- */
+
+.search-results {
+  position: absolute;
+  z-index: 40;
+  top: 100%; left: 0; right: 0;
+  margin-top: 4px;
+  max-height: 264px;
+  overflow-y: auto;
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+}
+.search-results[hidden] { display: none; }
+
+.search-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 9px 12px;
+  background: none; border: 0; border-bottom: 1px solid var(--outline-variant);
+  color: var(--on-surface); font: inherit; text-align: left; cursor: pointer;
+}
+.search-item:last-child { border-bottom: 0; }
+.search-item:hover, .search-item:focus-visible {
+  background: var(--surface-container-highest); outline: none;
+}
+.search-name { font-size: 13px; }
+.search-sym {
+  font-family: var(--font-mono); font-size: 11.5px;
+  color: var(--on-surface-variant); white-space: nowrap;
+}
+.search-empty { padding: 10px 12px; font-size: 12.5px; color: var(--text-faint); }
+
+/* Order preview ----------------------------------------------------------- */
+
+.preview-box:empty { display: none; }
+.preview-box {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 11px 12px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+}
+.preview-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  color: var(--on-surface-variant);
+}
+.preview-row b { color: var(--on-surface); font-variant-numeric: tabular-nums; }
+.preview-row.warn { color: var(--tertiary); }
+
+@media (max-width: 720px) { .field-row { grid-template-columns: 1fr; } }
+
+/* Scorecard --------------------------------------------------------------- */
+
+.card-sub { font-size: 12px; color: var(--on-surface-variant); }
+
+.kpi-grid-3 { grid-template-columns: repeat(3, 1fr); }
+
+/* Behavioural flags. Severity is carried by a left border rather than a
+   filled background: these are observations to read, not alarms to dismiss. */
+.flag {
+  display: flex; align-items: flex-start; gap: 9px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border-left: 3px solid var(--outline-variant);
+  background: var(--surface-container-low);
+  font-size: 12.5px; line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+.flag .icon { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; }
+.flag-info    { border-left-color: var(--secondary); }
+.flag-info .icon { color: var(--secondary); }
+.flag-watch   { border-left-color: var(--primary); }
+.flag-watch .icon { color: var(--primary); }
+.flag-serious { border-left-color: var(--tertiary); }
+.flag-serious .icon { color: var(--tertiary); }
+
+#paperClosedTrades { margin-top: 14px; }
+
+@media (max-width: 900px) { .kpi-grid-3 { grid-template-columns: repeat(2, 1fr); } }
+
+/* Paper trading: stock context ------------------------------------------- */
+
+.info-strip {
+  display: flex; flex-wrap: wrap; gap: 6px 22px;
+  margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--outline-variant);
+  font-size: 12.5px;
+}
+.info-item { display: flex; align-items: baseline; gap: 6px; }
+.info-label { color: var(--text-faint); }
+.info-value { color: var(--on-surface); font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.signal-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  margin-top: 8px; padding: 8px 11px;
+  background: var(--surface-container-low);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+}
+.signal-name { font-weight: 600; color: var(--on-surface); }
+.signal-detail { color: var(--on-surface-variant); flex: 1 1 220px; }
+/* The verdict is the point: a signal without its measured track record is
+   an opinion, and this app has the data to say which. */
+.signal-verdict {
+  font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; padding: 2px 7px; border-radius: 999px;
+  background: var(--surface-container-highest); color: var(--text-faint);
+}
+.signal-verdict.supports { background: rgba(78,222,163,0.15); color: var(--secondary); }
+.signal-verdict.contradicts { background: rgba(255,179,173,0.15); color: var(--tertiary); }
+
+/* A search field inside a toolbar rather than a stacked form. */
+.search-field { min-width: 230px; }
+.search-field input { width: 100%; }
+
+/* ============ Trading terminal ============ */
+
+.terminal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--gutter);
+  align-items: start;
+}
+.terminal-side .card-body { display: flex; flex-direction: column; gap: 12px; }
+
+/* Mode switch: live vs replay ------------------------------------------- */
+
+.mode-switch {
+  display: inline-flex; padding: 3px; gap: 2px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+}
+.mode-btn {
+  border: 0; background: none; cursor: pointer;
+  padding: 5px 14px; border-radius: 999px;
+  font: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--on-surface-variant);
+}
+.mode-btn.active { background: var(--primary); color: var(--on-primary); }
+
+/* Quote header ----------------------------------------------------------- */
+
+.quote-head { margin-bottom: 12px; }
+.quote-sym {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--on-surface-variant); text-transform: uppercase;
+}
+.exch-select {
+  background: none; border: 0; color: var(--on-surface-variant);
+  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  padding: 0 2px;
+}
+.quote-name { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.quote-price {
+  display: flex; align-items: baseline; gap: 10px; margin-top: 4px;
+  font-size: 26px; font-weight: 700; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.quote-change { font-size: 14px; font-weight: 600; }
+.quote-sub { font-size: 12px; color: var(--text-faint); margin-top: 3px; }
+
+/* Range buttons ---------------------------------------------------------- */
+
+.range-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.range-btn {
+  border: 1px solid var(--outline-variant); background: none;
+  color: var(--on-surface-variant); cursor: pointer;
+  padding: 4px 12px; border-radius: 999px;
+  font: inherit; font-size: 12px; font-weight: 600;
+}
+.range-btn:hover { border-color: var(--primary); }
+.range-btn.active {
+  background: var(--surface-container-highest);
+  border-color: var(--primary); color: var(--primary);
+}
+
+/* Order ticket ----------------------------------------------------------- */
+
+.side-tabs { display: flex; border-bottom: 1px solid var(--outline-variant); }
+.side-tab {
+  flex: 1; border: 0; background: none; cursor: pointer;
+  padding: 9px 0; font: inherit; font-size: 12.5px; font-weight: 700;
+  letter-spacing: 0.06em; color: var(--text-faint);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.side-tab.buy.active { color: var(--secondary); border-bottom-color: var(--secondary); }
+.side-tab.sell.active { color: var(--tertiary); border-bottom-color: var(--tertiary); }
+
+.chip-row { display: flex; gap: 6px; }
+.chip-btn {
+  border: 1px solid var(--outline-variant); background: none;
+  color: var(--on-surface-variant); cursor: pointer;
+  padding: 5px 13px; border-radius: 999px;
+  font: inherit; font-size: 12px; font-weight: 600;
+}
+.chip-btn.active {
+  background: var(--surface-container-highest);
+  border-color: var(--primary); color: var(--primary);
+}
+
+.ticket-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ticket-row label { font-size: 12.5px; color: var(--on-surface-variant); }
+.ticket-row input, .ticket-row select {
+  width: 150px; text-align: right;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant); border-radius: var(--radius);
+  padding: 7px 10px; color: var(--on-surface); font: inherit; font-size: 13px;
+}
+.ticket-price { display: flex; gap: 6px; }
+.ticket-price select { width: 92px; text-align: left; }
+.ticket-price input { width: 100px; }
+
+.ticket-why label {
+  display: block; font-size: 12.5px; color: var(--on-surface-variant); margin-bottom: 5px;
+}
+.ticket-why textarea {
+  width: 100%; background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant); border-radius: var(--radius);
+  padding: 8px 10px; color: var(--on-surface); font: inherit; font-size: 13px;
+  resize: vertical;
+}
+.ticket-why textarea:focus, .ticket-row input:focus, .ticket-row select:focus {
+  outline: none; border-color: var(--primary);
+}
+
+.ticket-foot {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-size: 12px; color: var(--text-faint);
+  padding-top: 10px; border-top: 1px solid var(--outline-variant);
+}
+.ticket-foot b { color: var(--on-surface); font-variant-numeric: tabular-nums; }
+
+.btn-order {
+  width: 100%; border: 0; border-radius: var(--radius); cursor: pointer;
+  padding: 12px 0; font: inherit; font-size: 14px; font-weight: 700;
+  color: #04231a; background: var(--secondary-container); color: #fff;
+}
+.btn-order.sell { background: var(--tertiary-container); }
+.btn-order:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.replay-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.replay-bar b { font-size: 15px; margin-left: 6px; }
+
+@media (max-width: 1100px) {
+  .terminal { grid-template-columns: 1fr; }
+  .terminal-side { order: -1; }
+}
+
+.range-sep {
+  width: 1px; align-self: stretch; margin: 2px 4px;
+  background: var(--outline-variant);
+}
+.overlay-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.levels-row {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px;
+  font-size: 12.5px; color: var(--on-surface-variant);
+}
+.levels-row b { color: var(--on-surface); font-variant-numeric: tabular-nums; }
+
+/* Fundamentals ------------------------------------------------------------ */
+
+.fund-grid { display: grid; gap: 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fund-group-title {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-faint); margin-bottom: 8px;
+}
+.fund-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 5px 0; border-bottom: 1px solid var(--outline-variant);
+  font-size: 12.5px;
+}
+.fund-row:last-child { border-bottom: 0; }
+.fund-label { color: var(--on-surface-variant); }
+/* The formula lives in a tooltip: visible when wanted, never in the way. */
+.fund-label[title] { cursor: help; border-bottom: 1px dotted var(--outline-variant); }
+.fund-value { color: var(--on-surface); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.about-wrap { margin-top: 16px; }
+.about-wrap summary {
+  cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--on-surface-variant);
+}
+.about-text { margin-top: 8px; font-size: 12.5px; line-height: 1.6; color: var(--on-surface-variant); }
+
+@media (max-width: 900px) { .fund-grid { grid-template-columns: 1fr; } }
+
+/* Structured fact groups -------------------------------------------------- */
+
+.fact-groups {
+  display: grid; gap: 14px 26px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  margin-top: 14px; padding-top: 14px;
+  border-top: 1px solid var(--outline-variant);
+}
+.fact-group-title {
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--text-faint); margin-bottom: 6px;
+}
+.fact-line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 3px 0; font-size: 12.5px;
+}
+.fact-key { color: var(--on-surface-variant); }
+.fact-val { color: var(--on-surface); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Detected patterns ------------------------------------------------------- */
+
+.pattern-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px;
+  margin-top: 8px; padding: 9px 11px;
+  background: var(--surface-container-low); border-radius: var(--radius);
+  border-left: 3px solid var(--outline-variant);
+  font-size: 12.5px; cursor: pointer;
+}
+.pattern-row:hover { background: var(--surface-container-high); }
+.pattern-row.bullish { border-left-color: var(--secondary); }
+.pattern-row.bearish { border-left-color: var(--tertiary); }
+.pattern-row.active { background: var(--surface-container-highest); }
+.pattern-name { font-weight: 700; color: var(--on-surface); }
+.pattern-when { color: var(--text-faint); }
+.pattern-levels { color: var(--on-surface-variant); margin-left: auto; }
+.pattern-levels b { color: var(--on-surface); font-variant-numeric: tabular-nums; }
+
+.summary-line {
+  margin: 14px 0 0; padding: 10px 12px;
+  background: var(--surface-container-low);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius);
+  font-size: 12.5px; line-height: 1.5; color: var(--on-surface-variant);
+}

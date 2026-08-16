@@ -44,13 +44,18 @@ from typing import Callable, Optional, Sequence
 
 from pydantic import BaseModel
 
+from app import candlesticks, corporate
 from app.indicators import bollinger_bands, macd, rsi, sma
 from app.market_data import Bar
 from app.sim.charges import charges_for_leg
 
 #: Below this, a "win rate" is noise dressed up as a statistic.
 MIN_OCCURRENCES = 20
-DEFAULT_HORIZONS = (5, 10, 20)
+#: Trading-day horizons spanning a delivery/short-term holding style:
+#: overnight, a week, a month, a quarter, and roughly six months. A signal
+#: can be worthless at one horizon and useful at another, so measuring only
+#: the short end answers a question most holders are not asking.
+DEFAULT_HORIZONS = (1, 5, 20, 60, 120)
 #: Position size used to compute costs. Charges are partly flat (the DP
 #: charge), so cost drag depends on trade size — a base rate computed at
 #: Rs 5,000 a trade looks very different from one at Rs 1,00,000.
@@ -125,6 +130,10 @@ class BaseRate(BaseModel):
     #: True if any sampled trade fell outside our dated rate cards, so its
     #: costs were computed with the oldest schedule we hold.
     costs_approximated: bool
+    #: Occurrences dropped because their forward window crossed a corporate
+    #: action. Reported rather than hidden — a silently shrinking sample is
+    #: indistinguishable from a rare setup.
+    excluded_windows: int = 0
     horizons: list[HorizonOutcome]
 
 
@@ -324,7 +333,123 @@ SETUPS: tuple[Setup, ...] = (
     ),
 )
 
-SETUPS_BY_KEY = {s.key: s for s in SETUPS}
+def _candle_setups() -> tuple[Setup, ...]:
+    """Every candlestick formation, as a base-rateable setup.
+
+    They are single-bar events, so the scanner's edge detection already gives
+    one occurrence per completion. Registering them here is the whole point:
+    a hammer with no measured hit rate is folklore, and this is the machinery
+    that turns it into a number.
+    """
+    built: list[Setup] = []
+    for pattern in candlesticks.PATTERNS:
+        def state(i: int, ind: _Ind, _p=pattern) -> bool:
+            try:
+                return _p.test(ind.bars, i, candlesticks.trend_at(ind.bars, i))
+            except (IndexError, ZeroDivisionError):
+                return False
+
+        built.append(
+            Setup(
+                key=f"candle_{pattern.key}",
+                label=pattern.label,
+                description=pattern.description,
+                direction=pattern.direction,
+                signal_name=None,
+                state=state,
+            )
+        )
+    return tuple(built)
+
+
+#: The context each family's textbook claim depends on. Bullish reversals are
+#: supposed to work *after a decline*, bearish ones after a rise; that is the
+#: specific claim, so that is what gets tested.
+CONDITION_LEVELS = ("raw", "trend", "trend_volume", "trend_volume_extreme")
+#: Volume multiple counting as confirmation.
+VOLUME_CONFIRM = 1.5
+#: How far into the range counts as "at the extreme".
+EXTREME_PCT = 33.0
+
+
+def _volume_ratio(bars: Sequence[Bar], i: int, window: int = 20) -> Optional[float]:
+    prior = bars[max(0, i - window) : i]
+    volumes = [b.volume for b in prior if b.volume]
+    if not volumes:
+        return None
+    average = statistics.fmean(volumes)
+    return bars[i].volume / average if average > 0 and bars[i].volume else None
+
+
+def _range_position(bars: Sequence[Bar], i: int, window: int = 60) -> Optional[float]:
+    recent = bars[max(0, i - window) : i + 1]
+    high = max(b.high for b in recent)
+    low = min(b.low for b in recent)
+    return (bars[i].close - low) / (high - low) * 100 if high > low else None
+
+
+def conditioned_candle_setups(level: str = "raw") -> tuple[Setup, ...]:
+    """Candlestick setups filtered by the context their textbook claims need.
+
+    The progression is pre-specified rather than searched: raw, then in the
+    right trend, then volume-confirmed, then at the range extreme. Testing
+    every combination of every condition would be dredging — with enough
+    slices something always looks significant.
+
+    Neutral patterns are excluded once conditioning starts: a doji makes no
+    directional claim, so there is no "right" trend for it to appear in.
+    """
+    if level not in CONDITION_LEVELS:
+        raise ValueError(f"unknown condition level {level!r}")
+
+    built: list[Setup] = []
+    for pattern in candlesticks.PATTERNS:
+        if level != "raw" and pattern.direction == NEUTRAL:
+            continue
+        wanted_trend = "downtrend" if pattern.direction == BULLISH else "uptrend"
+
+        def state(i: int, ind: _Ind, _p=pattern, _t=wanted_trend, _l=level) -> bool:
+            bars = ind.bars
+            try:
+                trend = candlesticks.trend_at(bars, i)
+                if not _p.test(bars, i, trend):
+                    return False
+                if _l == "raw":
+                    return True
+                if trend != _t:
+                    return False
+                if _l in ("trend_volume", "trend_volume_extreme"):
+                    ratio = _volume_ratio(bars, i)
+                    if ratio is None or ratio < VOLUME_CONFIRM:
+                        return False
+                if _l == "trend_volume_extreme":
+                    position = _range_position(bars, i)
+                    if position is None:
+                        return False
+                    if _p.direction == BULLISH and position > EXTREME_PCT:
+                        return False
+                    if _p.direction == BEARISH and position < 100 - EXTREME_PCT:
+                        return False
+                return True
+            except (IndexError, ZeroDivisionError):
+                return False
+
+        built.append(
+            Setup(
+                key=f"candle_{pattern.key}__{level}",
+                label=f"{pattern.label} [{level}]",
+                description=pattern.description,
+                direction=pattern.direction,
+                signal_name=None,
+                state=state,
+            )
+        )
+    return tuple(built)
+
+
+CANDLE_SETUPS = _candle_setups()
+ALL_SETUPS = SETUPS + CANDLE_SETUPS
+SETUPS_BY_KEY = {s.key: s for s in ALL_SETUPS}
 
 
 def available_setups() -> list[dict[str, Optional[str]]]:
@@ -336,7 +461,7 @@ def available_setups() -> list[dict[str, Optional[str]]]:
             "direction": s.direction,
             "signal_name": s.signal_name,
         }
-        for s in SETUPS
+        for s in ALL_SETUPS
     ]
 
 
@@ -411,18 +536,32 @@ def _net_return_pct(
 
 
 def _sample(
-    indices: Sequence[int], ind: _Ind, horizon: int, notional: float
-) -> tuple[list[float], bool]:
+    indices: Sequence[int],
+    ind: _Ind,
+    horizon: int,
+    notional: float,
+    flagged: Optional[set[int]] = None,
+) -> tuple[list[float], bool, int]:
+    """Forward returns for each occurrence, and how many were unusable.
+
+    A window spanning a corporate action is dropped rather than measured: a
+    demerger's overnight step is not a return anyone earned, and averaging it
+    in would swamp every genuine observation around it.
+    """
     returns: list[float] = []
     approximated = False
+    excluded = 0
     limit = len(ind.bars) - horizon
     for i in indices:
         if i >= limit:
             continue  # no forward window yet — nothing to measure
+        if flagged and corporate.spans_discontinuity(flagged, i, i + horizon):
+            excluded += 1
+            continue
         value, approx = _net_return_pct(ind.bars[i], ind.bars[i + horizon], notional)
         returns.append(value)
         approximated = approximated or approx
-    return returns, approximated
+    return returns, approximated, excluded
 
 
 def _stats(returns: Sequence[float]) -> dict[str, float]:
@@ -470,6 +609,36 @@ def _binomial_p_value(samples: int, wins: int, baseline_rate: float) -> float:
     else:
         tail = sum(pmf(k) for k in range(0, wins + 1))
     return min(1.0, 2 * tail)
+
+
+def _benjamini_hochberg(p_values: Sequence[float], alpha: float = SIGNIFICANCE_P) -> list[bool]:
+    """Which tests survive false-discovery-rate control.
+
+    Necessary, not fastidious. One symbol is twelve setups across five
+    horizons — sixty tests — and at a raw p < 0.05 roughly three will look
+    significant on pure noise. Measured across eight major symbols the engine
+    flagged sixteen "findings" from 399 tests, almost exactly the false-
+    positive count chance predicts, and a third of them pointed opposite to
+    the direction their own setup implied.
+
+    Benjamini-Hochberg rather than Bonferroni: controlling the *proportion* of
+    false discoveries keeps some power to detect a real effect, where
+    Bonferroni at this many tests would reject essentially everything
+    including anything genuine.
+    """
+    m = len(p_values)
+    if m == 0:
+        return []
+    ordered = sorted(range(m), key=lambda i: p_values[i])
+    passing = [False] * m
+    largest_k = -1
+    for rank, index in enumerate(ordered, start=1):
+        if p_values[index] <= rank / m * alpha:
+            largest_k = rank
+    for rank, index in enumerate(ordered, start=1):
+        if rank <= largest_k:
+            passing[index] = True
+    return passing
 
 
 def _verdict(direction: str, edge_pp: float, sufficient: bool, significant: bool = True) -> str:
@@ -540,12 +709,20 @@ def base_rates(
     # behaviour of the stock, so it doesn't depend on which setup we're
     # testing. Starting at WARMUP_BARS keeps the comparison window the same
     # one a 200-day-average setup could actually have fired in.
-    baseline_start = min(WARMUP_BARS, max(0, len(bars) - 1))
+    # Normally start after the longest indicator warmup so a 200-day-average
+    # setup is compared against the window it could actually have fired in.
+    # On a short series that rule collapses: 191 bars gave a start of 190 and
+    # a baseline of *zero* samples, so every edge was measured against a
+    # meaningless 0% and displayed as though it meant something. Fall back to
+    # a quarter of the series, which keeps a real comparison for recently
+    # listed or demerged companies.
+    baseline_start = min(WARMUP_BARS, max(0, len(bars) // 4))
+    flagged = corporate.discontinuity_indices(bars)
     baselines: dict[int, dict[str, float]] = {}
     baseline_counts: dict[int, int] = {}
     for horizon in horizons:
         indices = range(baseline_start, max(baseline_start, len(bars) - horizon))
-        returns, _ = _sample(list(indices), ind, horizon, notional)
+        returns, _, _ = _sample(list(indices), ind, horizon, notional, flagged)
         baselines[horizon] = _stats(returns)
         baseline_counts[horizon] = len(returns)
 
@@ -553,11 +730,13 @@ def base_rates(
     for setup in chosen:
         hits = _occurrences(setup, ind)
         costs_approximated = False
+        excluded_windows = 0
         outcomes: list[HorizonOutcome] = []
 
         for horizon in horizons:
-            returns, approx = _sample(hits, ind, horizon, notional)
+            returns, approx, dropped = _sample(hits, ind, horizon, notional, flagged)
             costs_approximated = costs_approximated or approx
+            excluded_windows = max(excluded_windows, dropped)
             stats = _stats(returns)
             base = baselines[horizon]
             p_value = _binomial_p_value(
@@ -609,11 +788,52 @@ def base_rates(
             costs_included=True,
             notional=notional,
             costs_approximated=costs_approximated,
+            excluded_windows=excluded_windows,
             horizons=outcomes,
         )
         results.append(rate.model_copy(update={"note": _note(setup, rate, primary)}))
 
-    return results
+    return _apply_fdr(results, chosen)
+
+
+def _apply_fdr(results: list[BaseRate], setups: Sequence[Setup]) -> list[BaseRate]:
+    """Re-judge every verdict against a false-discovery-rate threshold.
+
+    Raw per-test significance is computed first, because a p-value is a
+    property of one test. Whether it counts as a *discovery* depends on how
+    many tests ran alongside it, which is only knowable here.
+    """
+    p_values = [h.p_value for r in results for h in r.horizons]
+    passing = _benjamini_hochberg(p_values)
+    by_setup = {s.key: s for s in setups}
+
+    adjusted: list[BaseRate] = []
+    cursor = 0
+    for result in results:
+        horizons = []
+        for horizon in result.horizons:
+            horizons.append(horizon.model_copy(update={"significant": passing[cursor]}))
+            cursor += 1
+
+        primary = horizons[0] if horizons else None
+        rebuilt = result.model_copy(
+            update={
+                "horizons": horizons,
+                "verdict": _verdict(
+                    result.direction,
+                    primary.edge_win_rate_pp if primary else 0.0,
+                    result.sufficient,
+                    primary.significant if primary else False,
+                ),
+            }
+        )
+        setup = by_setup.get(result.setup)
+        if setup is not None:
+            rebuilt = rebuilt.model_copy(
+                update={"note": _note(setup, rebuilt, primary)}
+            )
+        adjusted.append(rebuilt)
+    return adjusted
 
 
 def base_rate(

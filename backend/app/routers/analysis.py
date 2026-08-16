@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app import market_data, storage, symbols
@@ -10,6 +12,21 @@ BENCHMARKS = {
     "^NSEI": "Nifty 50",
     "^BSESN": "Sensex",
 }
+
+#: Fewer bars than this and there is nothing worth charting — the shortest
+#: indicator here needs 14 sessions, and a series that thin almost always
+#: means a bad ticker rather than a genuinely new listing.
+MIN_USABLE_BARS = 20
+
+
+def _other_exchange(symbol: str) -> Optional[str]:
+    """The same company's ticker on the other exchange, if this is one."""
+    upper = symbol.upper()
+    if upper.endswith(".BO"):
+        return f"{upper[:-3]}.NS"
+    if upper.endswith(".NS"):
+        return f"{upper[:-3]}.BO"
+    return None
 
 
 @router.get("/holdings", response_model=list[ResolvedHolding])
@@ -71,6 +88,23 @@ def analyse_symbol(
             detail=(
                 f"no price history found for {symbol}. Indian tickers need an exchange "
                 "suffix — RELIANCE.NS for NSE, RELIANCE.BO for BSE."
+            ),
+        )
+
+    # A handful of bars is worse than none: indicators compute, the chart
+    # draws, and everything downstream looks authoritative while resting on
+    # nothing. BSE tickers are the usual culprit — our price provider serves
+    # a full series for some (TMPV.BO) and two rows in sixty days for others
+    # (RELIANCE.BO) — so say which exchange to try instead.
+    if len(bars) < MIN_USABLE_BARS:
+        alternative = _other_exchange(symbol)
+        suggestion = f" Try {alternative} instead." if alternative else ""
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"only {len(bars)} session(s) of price history available for "
+                f"{symbol.upper()} — too little to chart or compute indicators "
+                f"from.{suggestion}"
             ),
         )
 
