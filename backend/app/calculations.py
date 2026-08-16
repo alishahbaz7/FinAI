@@ -7,7 +7,19 @@ performance, not for tax-lot-precise capital gains reporting.
 from datetime import date
 from typing import Optional
 
-from app.models import HoldingSummary, PortfolioSummary, Transaction
+from app.models import (
+    AllocationSlice,
+    CategoryGroup,
+    CategoryRow,
+    HoldingSummary,
+    MutualFundsSnapshot,
+    PortfolioOverview,
+    PortfolioSummary,
+    SourceSummary,
+    StocksSnapshot,
+    Transaction,
+    XirrScope,
+)
 
 
 def xirr(cashflows: list[tuple[date, float]], guess: float = 0.1) -> Optional[float]:
@@ -166,4 +178,176 @@ def build_portfolio_summary(
         xirr_pct=portfolio_xirr,
         holdings=holdings,
         unpriced_symbols=unpriced_symbols,
+    )
+
+
+def build_overview(
+    summary: PortfolioSummary,
+    stocks: Optional[StocksSnapshot],
+    mutual_funds: Optional[MutualFundsSnapshot],
+    today: Optional[date] = None,
+) -> PortfolioOverview:
+    """Combine the three books — stock snapshot, mutual fund snapshot, and the
+    manual transaction log — into one dashboard-level view.
+
+    The books are deliberately *not* merged into a single return figure. The
+    two snapshots are point-in-time exports carrying no trade dates, so they
+    support value arithmetic but not a money-weighted return; only books with
+    dated cashflows appear in `xirr`, each labelled with its own scope.
+    """
+    today = today or date.today()
+
+    st_invested = stocks.invested_value or 0.0 if stocks else 0.0
+    st_current = stocks.closing_value or 0.0 if stocks else 0.0
+    mf_invested = mutual_funds.total_invested or 0.0 if mutual_funds else 0.0
+    mf_current = mutual_funds.current_value or 0.0 if mutual_funds else 0.0
+    manual_invested = summary.total_invested
+    manual_current = summary.total_current_value
+
+    total_invested = st_invested + mf_invested + manual_invested
+    total_current = st_current + mf_current + manual_current
+    total_pnl = total_current - total_invested
+
+    # Manual holdings with no price set contribute cost basis but no current
+    # value, which would drag the combined return down spuriously — so they're
+    # excluded from the denominator, matching build_portfolio_summary.
+    unpriced_cost = manual_invested - sum(
+        h.invested_value for h in summary.holdings if h.current_value is not None
+    )
+    priced_invested = total_invested - unpriced_cost
+    absolute_return_pct = (
+        round((total_current - priced_invested) / priced_invested * 100, 2)
+        if priced_invested > 0
+        else None
+    )
+
+    scopes: list[XirrScope] = []
+    if mutual_funds is not None and mutual_funds.xirr_pct is not None:
+        scopes.append(
+            XirrScope(scope="mutual_funds", label="Mutual funds", xirr_pct=mutual_funds.xirr_pct)
+        )
+    if summary.xirr_pct is not None:
+        scopes.append(
+            XirrScope(
+                scope="manual_transactions",
+                label="Manual transactions",
+                xirr_pct=summary.xirr_pct,
+            )
+        )
+
+    if not scopes:
+        xirr_note = (
+            "XIRR needs dated cashflows. Snapshot imports carry none — add manual "
+            "transactions or import a tradebook CSV to derive one."
+        )
+    elif stocks is not None and stocks.holdings:
+        xirr_note = (
+            f"Covers {' and '.join(s.label.lower() for s in scopes)} only. Stock holdings "
+            "were imported as a point-in-time snapshot with no transaction dates, so a "
+            "money-weighted return can't be derived for them. Import a tradebook CSV to "
+            "include stocks."
+        )
+    else:
+        xirr_note = f"Covers {' and '.join(s.label.lower() for s in scopes)} only."
+
+    allocation = [
+        AllocationSlice(
+            label=label,
+            current_value=round(value, 2),
+            pct=round(value / total_current * 100, 2) if total_current > 0 else 0.0,
+        )
+        for label, value in (
+            ("Mutual Funds", mf_current),
+            ("Stocks", st_current),
+            ("Manual holdings", manual_current),
+        )
+        if value > 0
+    ]
+
+    categories: list[CategoryGroup] = []
+    if mutual_funds is not None and mutual_funds.holdings:
+        # Mutual fund statements carry real category/sub-category fields.
+        by_category: dict[str, dict[str, float]] = {}
+        for holding in mutual_funds.holdings:
+            category = holding.category or "Uncategorised"
+            sub = holding.sub_category or category
+            by_category.setdefault(category, {})
+            by_category[category][sub] = by_category[category].get(sub, 0.0) + holding.current_value
+        for category, subs in by_category.items():
+            categories.append(
+                CategoryGroup(
+                    label=f"Mutual funds · {category}",
+                    rows=[
+                        CategoryRow(name=name, value=round(value, 2))
+                        for name, value in sorted(subs.items(), key=lambda kv: -kv[1])
+                    ],
+                )
+            )
+
+    if stocks is not None and stocks.holdings:
+        # Stock statements carry no sector field, so each holding stands alone
+        # rather than being bucketed by a guess at its sector.
+        categories.append(
+            CategoryGroup(
+                label="Stocks · by holding",
+                rows=[
+                    CategoryRow(name=h.name, value=round(h.closing_value, 2))
+                    for h in sorted(stocks.holdings, key=lambda h: -h.closing_value)
+                ],
+            )
+        )
+
+    sources: list[SourceSummary] = []
+    if stocks is not None:
+        sources.append(
+            SourceSummary(
+                kind="stocks",
+                label="Stock holdings statement",
+                detail=(
+                    f"Snapshot as of {stocks.as_of}" if stocks.as_of else "Snapshot — no date in statement"
+                ),
+                as_of=stocks.as_of,
+                count=len(stocks.holdings),
+            )
+        )
+    if mutual_funds is not None:
+        sources.append(
+            SourceSummary(
+                kind="mutual_funds",
+                label="Mutual fund holdings statement",
+                detail=(
+                    f"Snapshot as of {mutual_funds.as_of}"
+                    if mutual_funds.as_of
+                    else "Snapshot — no date in statement"
+                ),
+                as_of=mutual_funds.as_of,
+                count=len(mutual_funds.holdings),
+            )
+        )
+    sources.append(
+        SourceSummary(
+            kind="manual",
+            label="Manual transaction log",
+            detail=(
+                "Average-cost holdings, recomputed live"
+                if summary.holdings
+                else "No entries yet"
+            ),
+            as_of=None,
+            count=len(summary.holdings),
+        )
+    )
+
+    return PortfolioOverview(
+        as_of=today,
+        total_invested=round(total_invested, 2),
+        total_current_value=round(total_current, 2),
+        total_pnl=round(total_pnl, 2),
+        absolute_return_pct=absolute_return_pct,
+        xirr=scopes,
+        xirr_note=xirr_note,
+        allocation=allocation,
+        categories=categories,
+        unpriced_symbols=summary.unpriced_symbols,
+        sources=sources,
     )

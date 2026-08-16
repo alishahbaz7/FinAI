@@ -13,8 +13,10 @@ dist/
 # Rust / Tauri (future packaging)
 src-tauri/target/
 
-# Local data — personal portfolio/financial data should not be committed
-backend/data/*.json
+# Local data — everything here is personal or a regenerable cache: holdings
+# snapshots, the price-bar cache (which reveals what you've looked at), and
+# the downloaded NSE symbol master. None of it belongs in the repo.
+backend/data/
 
 # Real broker statements — contain PAN/mobile/holdings, never commit
 /Sample data/

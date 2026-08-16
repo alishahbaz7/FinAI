@@ -143,6 +143,17 @@ use only — not investment advice" label in the app regardless.
 | 5 | Insights, alerts & rebalancing | 3–4 weeks | Alert fatigue — default quiet, user-tuned thresholds. |
 | 6 | Packaging: EXE, Windows, mobile | 2–3 weeks | Windows SmartScreen flags unsigned EXEs — budget for a signing cert. |
 | 7 | ML forecasting & AI assistant | ongoing | Chasing model sophistication before the baseline proves itself. |
+| S | **Paper trading & skill engine** — see [PAPER_TRADING.md](PAPER_TRADING.md) | 16–20 weeks | Dishonest fill/cost modelling makes every downstream number worthless. |
+
+### Track S — paper trading
+
+A parallel track, specced in full in [PAPER_TRADING.md](PAPER_TRADING.md): a
+simulator whose matching engine, cost model, and accounting are shared by live
+paper trading, historical replay, and headless backtesting — so a setup you
+practise by hand can be codified and validated statistically. Depends on the
+Phase 2 data layer (and likely absorbs it, since a minute-bar candle store
+serves both). Note the SEBI Nov-2024 advisory on virtual trading platforms
+covered there — it constrains distribution, not personal use.
 
 ### Phase 1 — what's actually built
 

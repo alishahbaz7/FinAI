@@ -1,0 +1,64 @@
+{
+  "_readme": [
+    "Statutory and broker charge rates for Indian equity trades.",
+    "",
+    "Rates are DATA, not code, because they change: exchange transaction",
+    "charges were revised in Oct 2024, and from Apr 2025 GST applies to SEBI",
+    "turnover fees as well. A backtest over 2023 must use 2023 rates, so each",
+    "schedule carries an effective_from date and the one in force on the trade",
+    "date is applied.",
+    "",
+    "Only ONE schedule is shipped, verified against zerodha.com/charges in",
+    "Aug 2026. Trades dated before the earliest schedule still compute, but",
+    "come back with approximated=true so the UI can flag them. To backtest",
+    "earlier periods honestly, add older schedules here after verifying each",
+    "rate against a contract note from that period -- do not guess them.",
+    "",
+    "All rates are fractions of turnover (0.001 = 0.1%). 'round' is how the",
+    "charge appears on a contract note: 'rupee' = nearest rupee, 'paisa' = 2dp."
+  ],
+
+  "schedules": [
+    {
+      "effective_from": "2025-04-01",
+      "segment": "equity",
+      "source": "zerodha.com/charges, verified 2026-08-16",
+      "notes": {
+        "brokerage": "Discount-broker rates (Zerodha/Groww/Upstox). Full-service brokers charge far more; edit if that's your account.",
+        "ipft": "Listed as Rs 0.01 per crore for equity. Negligible at any realistic size; verify against your own contract note if it matters to you.",
+        "dp_charge": "Flat per scrip per day on delivery sells, regardless of quantity. This is what makes small delivery trades structurally unprofitable."
+      },
+      "products": {
+        "CNC": {
+          "description": "Equity delivery",
+          "brokerage": { "type": "zero", "round": "paisa" },
+          "stt": { "buy": 0.001, "sell": 0.001, "round": "rupee" },
+          "exchange_txn": { "NSE": 0.0000307, "BSE": 0.0000375, "round": "paisa" },
+          "sebi_turnover": { "rate": 0.000001, "round": "paisa" },
+          "ipft": { "NSE": 0.000000001, "BSE": 0.000000001, "round": "paisa" },
+          "stamp_duty": { "buy": 0.00015, "round": "rupee" },
+          "gst": {
+            "rate": 0.18,
+            "on": ["brokerage", "exchange_txn", "sebi_turnover", "ipft"],
+            "round": "paisa"
+          },
+          "dp_charge": { "amount": 15.34, "on": "sell", "basis": "per_scrip_per_day" }
+        },
+        "MIS": {
+          "description": "Equity intraday",
+          "brokerage": { "type": "min_pct_or_flat", "pct": 0.0003, "flat": 20.0, "round": "paisa" },
+          "stt": { "sell": 0.00025, "round": "rupee" },
+          "exchange_txn": { "NSE": 0.0000307, "BSE": 0.0000375, "round": "paisa" },
+          "sebi_turnover": { "rate": 0.000001, "round": "paisa" },
+          "ipft": { "NSE": 0.000000001, "BSE": 0.000000001, "round": "paisa" },
+          "stamp_duty": { "buy": 0.00003, "round": "rupee" },
+          "gst": {
+            "rate": 0.18,
+            "on": ["brokerage", "exchange_txn", "sebi_turnover", "ipft"],
+            "round": "paisa"
+          }
+        }
+      }
+    }
+  ]
+}

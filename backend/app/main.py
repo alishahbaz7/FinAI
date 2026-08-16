@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import holdings, portfolio, transactions
+from app.routers import analysis, baserates, charges, holdings, portfolio, transactions
 
 app = FastAPI(title="FinAI", version="0.1.0")
 
@@ -18,6 +18,9 @@ app.add_middleware(
 app.include_router(transactions.router)
 app.include_router(portfolio.router)
 app.include_router(holdings.router)
+app.include_router(analysis.router)
+app.include_router(charges.router)
+app.include_router(baserates.router)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 if FRONTEND_DIR.exists():

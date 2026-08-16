@@ -86,12 +86,45 @@ and gitignored since it's personal financial data.
 - Tolerant CSV import with per-row error reporting.
 - Broker holdings-statement (.xlsx) import for stocks and mutual funds,
   with the statement type auto-detected from its header row.
+- Technical analysis: candlestick charting with SMA/EMA/Bollinger overlays,
+  a volume pane, RSI/MACD/ATR, and swing support/resistance levels.
+
+## Analysis
+
+Indicators are **computed locally** from cached price bars rather than
+fetched pre-calculated from a vendor. A signal you can trace back to its
+inputs can be explained; a vendor's "BUY" cannot. The engine reports each
+indicator with the number behind it and counts how they split — it
+deliberately stops short of a verdict, and names the disagreement when
+indicators conflict.
+
+Holdings are matched to tickers in three layers, most reliable first: a
+manual override you pin, then ISIN → NSE symbol from NSE's published equity
+master (deterministic — an ISIN identifies exactly one security), then a
+name search for ETFs, whose INF-series ISINs are absent from that master.
+
+Price history comes from Yahoo Finance via `yfinance` and is cached in
+SQLite at `backend/data/market_cache.db`, so charts redraw without a network
+round-trip and keep working offline. If a refresh fails, cached bars are
+served rather than breaking the chart. The provider is injected, so
+swapping in a broker API later touches one function.
+
+Charting uses TradingView's Lightweight Charts, vendored under
+`frontend/vendor/` (Apache 2.0) rather than loaded from a CDN, so the app
+stays self-contained and no third party learns which symbols you view.
 
 ## What's next (per the roadmap)
 
 - Phase 2: broker API sync (Kite Connect / Upstox / SmartAPI) as an
   alternative to manual CSV import, plus scheduled price refresh.
-- Phase 3: technical analysis / charting.
+- Phase 3 (remaining): fundamentals — `yfinance` basics plus Screener.in's
+  per-company Excel export through the existing `.xlsx` pipeline. Screener
+  has no public API, so automated scraping is deliberately avoided.
+- Corporate actions (splits, bonus issues): without them, historical XIRR
+  silently misreads a 1:2 split as a 50% loss.
 - Phase 4: forecasting engine.
 - Phase 6: React + Tauri (Windows/EXE) + Capacitor (mobile) shells around
   this same backend API.
+- Track S: paper trading & skill engine — a simulator, historical replay, and
+  backtester sharing one matching engine and one India-exact cost model. Full
+  spec in [PAPER_TRADING.md](PAPER_TRADING.md).
