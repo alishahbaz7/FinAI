@@ -1,0 +1,127 @@
+:root {
+  --bg: #eef1f0;
+  --surface: #ffffff;
+  --surface-sunken: #e4e9e6;
+  --ink: #1b2420;
+  --ink-muted: #4b5650;
+  --ink-faint: #7c8681;
+  --border: #d7ddd9;
+  --accent: #1f6f63;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0efec;
+  --good: #2e7d5b;
+  --good-soft: #e5f3ec;
+  --bad: #b5442e;
+  --bad-soft: #fbeae6;
+  --warn: #9a6b1f;
+  --warn-soft: #f8efdd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10130f;
+    --surface: #171c17;
+    --surface-sunken: #1d231d;
+    --ink: #e7ece7;
+    --ink-muted: #9baa9d;
+    --ink-faint: #6d786f;
+    --border: #2a322a;
+    --accent: #59c2ae;
+    --accent-ink: #0d1512;
+    --accent-soft: #1b2e29;
+    --good: #4caf7d;
+    --good-soft: #16281f;
+    --bad: #e17a5d;
+    --bad-soft: #2c1a15;
+    --warn: #e0ae5c;
+    --warn-soft: #2b230f;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.brand { font-weight: 700; font-size: 1.1rem; }
+.brand .tick { color: var(--accent); font-family: ui-monospace, monospace; margin-right: 0.3rem; }
+.asof { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--ink-faint); }
+
+.layout { max-width: 1080px; margin: 0 auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
+
+.summary-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.85rem; }
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+}
+.stat-card .label { font-family: ui-monospace, monospace; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); margin-bottom: 0.35rem; }
+.stat-card .value { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-card .value.good { color: var(--good); }
+.stat-card .value.bad { color: var(--bad); }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.1rem 1.25rem;
+}
+.panel h2 { font-size: 1rem; margin: 0 0 0.75rem; }
+.panel .import-heading { margin-top: 1.5rem; }
+.panel .hint { font-size: 0.8rem; color: var(--ink-muted); margin: 0.3rem 0 0.75rem; }
+
+.notice { margin: 0; padding: 0.6rem 0.8rem; background: var(--warn-soft); color: var(--warn); border-radius: 6px; font-size: 0.85rem; }
+
+.grid-2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1.5rem; }
+@media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+thead th { font-family: ui-monospace, monospace; font-size: 0.68rem; text-transform: uppercase; color: var(--ink-faint); }
+td.num, th.num { text-align: right; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+tbody tr:last-child td { border-bottom: none; }
+.gain { color: var(--good); }
+.loss { color: var(--bad); }
+
+.txn-form, .import-form { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: end; }
+.txn-form label, .import-form label { display: flex; flex-direction: column; font-size: 0.78rem; color: var(--ink-muted); gap: 0.25rem; }
+.txn-form input, .txn-form select {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-size: 0.85rem;
+  min-width: 90px;
+}
+button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: none;
+  border-radius: 5px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  height: fit-content;
+}
+button:hover { opacity: 0.9; }
+.icon-btn { background: transparent; color: var(--bad); font-weight: 400; padding: 0.2rem 0.5rem; }
+
+.empty-row td { color: var(--ink-faint); font-style: italic; }

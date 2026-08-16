@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node (future frontend build)
+node_modules/
+dist/
+.vite/
+
+# Rust / Tauri (future packaging)
+src-tauri/target/
+
+# Local data — personal portfolio data should not be committed
+backend/data/transactions.json
+backend/data/prices.json
+
+# Real broker statements — contain PAN/mobile/holdings, never commit
+/Sample data/
+
+# OS
+.DS_Store

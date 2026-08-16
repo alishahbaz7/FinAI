@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FinAI</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="tick">$</span>FinAI</div>
+    <div class="asof" id="asOf"></div>
+  </header>
+
+  <main class="layout">
+    <section class="summary-row" id="summaryRow" aria-label="Portfolio summary"></section>
+
+    <section class="panel" id="unpricedPanel" hidden>
+      <p class="notice"></p>
+    </section>
+
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Holdings</h2>
+        <div class="table-wrap">
+          <table id="holdingsTable">
+            <thead>
+              <tr>
+                <th>Symbol</th><th class="num">Qty</th><th class="num">Avg cost</th>
+                <th class="num">Price</th><th class="num">Value</th><th class="num">Gain/loss</th><th class="num">XIRR</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Add a transaction</h2>
+        <form id="txnForm" class="txn-form">
+          <label>Symbol <input name="symbol" required placeholder="TCS" /></label>
+          <label>Date <input name="date" type="date" required /></label>
+          <label>Type
+            <select name="type">
+              <option value="buy">Buy</option>
+              <option value="sell">Sell</option>
+            </select>
+          </label>
+          <label>Quantity <input name="quantity" type="number" step="any" min="0" required /></label>
+          <label>Price <input name="price" type="number" step="any" min="0" required /></label>
+          <button type="submit">Add</button>
+        </form>
+
+        <h2 class="import-heading">Import a report</h2>
+        <p class="hint">Upload a transaction/tradebook CSV export from your broker. Column names don't need to match exactly — common variants (Zerodha, Groww, Upstox) are recognized automatically.</p>
+        <form id="importForm" class="import-form">
+          <input type="file" name="file" accept=".csv" required />
+          <button type="submit">Import</button>
+        </form>
+        <p id="importResult" class="hint"></p>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Transaction log</h2>
+      <div class="table-wrap">
+        <table id="txnTable">
+          <thead>
+            <tr><th>Date</th><th>Symbol</th><th>Type</th><th class="num">Qty</th><th class="num">Price</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
