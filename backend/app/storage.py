@@ -1,12 +1,15 @@
 import json
 import uuid
 from pathlib import Path
+from typing import Optional
 
-from app.models import Transaction, TransactionIn
+from app.models import MutualFundsSnapshot, StocksSnapshot, Transaction, TransactionIn
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 TRANSACTIONS_FILE = DATA_DIR / "transactions.json"
 PRICES_FILE = DATA_DIR / "prices.json"
+STOCKS_SNAPSHOT_FILE = DATA_DIR / "holdings_stocks.json"
+MF_SNAPSHOT_FILE = DATA_DIR / "holdings_mutual_funds.json"
 
 
 def _ensure_data_files() -> None:
@@ -60,3 +63,25 @@ def set_price(symbol: str, price: float) -> None:
     prices = load_prices()
     prices[symbol.upper()] = price
     save_prices(prices)
+
+
+def load_stocks_snapshot() -> Optional[StocksSnapshot]:
+    if not STOCKS_SNAPSHOT_FILE.exists():
+        return None
+    return StocksSnapshot(**json.loads(STOCKS_SNAPSHOT_FILE.read_text()))
+
+
+def save_stocks_snapshot(snapshot: StocksSnapshot) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    STOCKS_SNAPSHOT_FILE.write_text(snapshot.model_dump_json(indent=2))
+
+
+def load_mutual_funds_snapshot() -> Optional[MutualFundsSnapshot]:
+    if not MF_SNAPSHOT_FILE.exists():
+        return None
+    return MutualFundsSnapshot(**json.loads(MF_SNAPSHOT_FILE.read_text()))
+
+
+def save_mutual_funds_snapshot(snapshot: MutualFundsSnapshot) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    MF_SNAPSHOT_FILE.write_text(snapshot.model_dump_json(indent=2))

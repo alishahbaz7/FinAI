@@ -84,6 +84,8 @@ body {
 .panel h2 { font-size: 1rem; margin: 0 0 0.75rem; }
 .panel .import-heading { margin-top: 1.5rem; }
 .panel .hint { font-size: 0.8rem; color: var(--ink-muted); margin: 0.3rem 0 0.75rem; }
+.subhead { font-size: 0.9rem; margin: 0 0 0.6rem; }
+.hint-inline { font-family: ui-monospace, monospace; font-size: 0.72rem; font-weight: 400; color: var(--ink-faint); }
 
 .notice { margin: 0; padding: 0.6rem 0.8rem; background: var(--warn-soft); color: var(--warn); border-radius: 6px; font-size: 0.85rem; }
 

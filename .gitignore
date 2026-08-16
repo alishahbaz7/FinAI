@@ -13,9 +13,8 @@ dist/
 # Rust / Tauri (future packaging)
 src-tauri/target/
 
-# Local data — personal portfolio data should not be committed
-backend/data/transactions.json
-backend/data/prices.json
+# Local data — personal portfolio/financial data should not be committed
+backend/data/*.json
 
 # Real broker statements — contain PAN/mobile/holdings, never commit
 /Sample data/

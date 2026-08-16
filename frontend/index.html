@@ -72,6 +72,48 @@
         </table>
       </div>
     </section>
+
+    <section class="panel">
+      <h2>Broker statement snapshot</h2>
+      <p class="hint">
+        Upload a holdings statement export (.xlsx) from your broker — a stock holdings statement or a mutual
+        fund holdings statement. These are point-in-time snapshots, not dated trades, so they're kept separate
+        from the transaction log above and shown with the broker's own reported returns and XIRR rather than
+        recomputed figures.
+      </p>
+      <form id="snapshotForm" class="import-form">
+        <input type="file" name="file" accept=".xlsx" required />
+        <button type="submit">Upload</button>
+      </form>
+      <p id="snapshotResult" class="hint"></p>
+
+      <div class="grid-2" style="margin-top:1rem;">
+        <div>
+          <h3 class="subhead">Stocks <span id="stocksAsOf" class="hint-inline"></span></h3>
+          <div class="summary-row" id="stocksSummary"></div>
+          <div class="table-wrap">
+            <table id="stocksTable">
+              <thead>
+                <tr><th>Stock</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Closing price</th><th class="num">Value</th><th class="num">Gain/loss</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3 class="subhead">Mutual funds <span id="mfAsOf" class="hint-inline"></span></h3>
+          <div class="summary-row" id="mfSummary"></div>
+          <div class="table-wrap">
+            <table id="mfTable">
+              <thead>
+                <tr><th>Scheme</th><th class="num">Units</th><th class="num">Invested</th><th class="num">Value</th><th class="num">Returns</th><th class="num">XIRR</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script src="/app.js"></script>

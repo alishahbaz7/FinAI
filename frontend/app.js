@@ -143,6 +143,95 @@ document.getElementById("importForm").addEventListener("submit", async (e) => {
   await refreshAll();
 });
 
+function renderStocksSnapshot(snapshot) {
+  document.getElementById("stocksAsOf").textContent = snapshot?.as_of ? `as of ${snapshot.as_of}` : "";
+  const summaryEl = document.getElementById("stocksSummary");
+  const tbody = document.querySelector("#stocksTable tbody");
+  if (!snapshot) {
+    summaryEl.innerHTML = "";
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">No stock statement uploaded yet.</td></tr>`;
+    return;
+  }
+  summaryEl.innerHTML = [
+    { label: "Invested", value: fmtMoney(snapshot.invested_value) },
+    { label: "Closing value", value: fmtMoney(snapshot.closing_value) },
+    { label: "Unrealised P&L", value: fmtMoney(snapshot.unrealised_pnl), cls: signClass(snapshot.unrealised_pnl) },
+  ]
+    .map((c) => `<div class="stat-card"><div class="label">${c.label}</div><div class="value ${c.cls || ""}">${c.value}</div></div>`)
+    .join("");
+  tbody.innerHTML = snapshot.holdings.length
+    ? snapshot.holdings
+        .map(
+          (h) => `
+        <tr>
+          <td>${h.name}</td>
+          <td class="num">${h.quantity}</td>
+          <td class="num">${fmtMoney(h.avg_buy_price)}</td>
+          <td class="num">${fmtMoney(h.closing_price)}</td>
+          <td class="num">${fmtMoney(h.closing_value)}</td>
+          <td class="num ${signClass(h.unrealised_pnl)}">${fmtMoney(h.unrealised_pnl)}</td>
+        </tr>`
+        )
+        .join("")
+    : `<tr class="empty-row"><td colspan="6">No holdings in this statement.</td></tr>`;
+}
+
+function renderMfSnapshot(snapshot) {
+  document.getElementById("mfAsOf").textContent = snapshot?.as_of ? `as of ${snapshot.as_of}` : "";
+  const summaryEl = document.getElementById("mfSummary");
+  const tbody = document.querySelector("#mfTable tbody");
+  if (!snapshot) {
+    summaryEl.innerHTML = "";
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">No mutual fund statement uploaded yet.</td></tr>`;
+    return;
+  }
+  summaryEl.innerHTML = [
+    { label: "Invested", value: fmtMoney(snapshot.total_invested) },
+    { label: "Current value", value: fmtMoney(snapshot.current_value) },
+    { label: "Returns", value: fmtMoney(snapshot.profit_loss), cls: signClass(snapshot.profit_loss) },
+    { label: "XIRR", value: snapshot.xirr_pct === null ? "—" : fmtPct(snapshot.xirr_pct), cls: signClass(snapshot.xirr_pct) },
+  ]
+    .map((c) => `<div class="stat-card"><div class="label">${c.label}</div><div class="value ${c.cls || ""}">${c.value}</div></div>`)
+    .join("");
+  tbody.innerHTML = snapshot.holdings.length
+    ? snapshot.holdings
+        .map(
+          (h) => `
+        <tr>
+          <td>${h.scheme_name}</td>
+          <td class="num">${h.units}</td>
+          <td class="num">${fmtMoney(h.invested_value)}</td>
+          <td class="num">${fmtMoney(h.current_value)}</td>
+          <td class="num ${signClass(h.returns)}">${fmtMoney(h.returns)}</td>
+          <td class="num ${signClass(h.xirr_pct)}">${h.xirr_pct === null ? "—" : fmtPct(h.xirr_pct)}</td>
+        </tr>`
+        )
+        .join("")
+    : `<tr class="empty-row"><td colspan="6">No holdings in this statement.</td></tr>`;
+}
+
+async function refreshSnapshots() {
+  const snapshots = await api("/holdings/snapshots");
+  renderStocksSnapshot(snapshots.stocks);
+  renderMfSnapshot(snapshots.mutual_funds);
+}
+
+document.getElementById("snapshotForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const resultEl = document.getElementById("snapshotResult");
+  try {
+    const result = await api("/holdings/import-xlsx", { method: "POST", body: form });
+    resultEl.textContent = `Imported ${result.holdings_found} holding(s) as "${result.kind}".`;
+    e.target.reset();
+    await refreshSnapshots();
+  } catch (err) {
+    resultEl.textContent = `Error: ${err.message}`;
+  }
+});
+
+refreshSnapshots().catch(() => {});
+
 refreshAll().catch((err) => {
   document.getElementById("summaryRow").innerHTML = `<div class="stat-card"><div class="label">Error</div><div class="value loss">${err.message}</div></div>`;
 });

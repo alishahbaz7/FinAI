@@ -54,3 +54,51 @@ class PortfolioSummary(BaseModel):
 class ImportResult(BaseModel):
     imported: int
     skipped: list[str]
+
+
+class StockHolding(BaseModel):
+    name: str
+    isin: Optional[str] = None
+    quantity: float
+    avg_buy_price: float
+    buy_value: float
+    closing_price: float
+    closing_value: float
+    unrealised_pnl: float
+
+
+class StocksSnapshot(BaseModel):
+    as_of: Optional[date] = None
+    invested_value: Optional[float] = None
+    closing_value: Optional[float] = None
+    unrealised_pnl: Optional[float] = None
+    holdings: list[StockHolding] = []
+
+
+class MutualFundHolding(BaseModel):
+    scheme_name: str
+    amc: Optional[str] = None
+    category: Optional[str] = None
+    sub_category: Optional[str] = None
+    folio: Optional[str] = None
+    source: Optional[str] = None
+    units: float
+    invested_value: float
+    current_value: float
+    returns: Optional[float] = None
+    xirr_pct: Optional[float] = None
+
+
+class MutualFundsSnapshot(BaseModel):
+    as_of: Optional[date] = None
+    total_invested: Optional[float] = None
+    current_value: Optional[float] = None
+    profit_loss: Optional[float] = None
+    profit_loss_pct: Optional[float] = None
+    xirr_pct: Optional[float] = None
+    holdings: list[MutualFundHolding] = []
+
+
+class SnapshotImportResult(BaseModel):
+    kind: str
+    holdings_found: int
