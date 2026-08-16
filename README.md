@@ -22,16 +22,25 @@ xcode-select --install
 
 ## Run it
 
+One-time setup:
+
 ```
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
 ```
 
-Then open http://localhost:8000 — the dashboard is served directly by the
-backend.
+Then, from the repo root, every time you want to start the app:
+
+```
+source backend/.venv/bin/activate
+python3 main.py
+```
+
+Open http://localhost:8000 — the dashboard is served directly by the
+backend. `Ctrl+C` to stop. `main.py` runs with auto-reload, so editing
+backend code picks up changes without restarting.
 
 ## Test it
 
@@ -51,10 +60,15 @@ pytest
 - **Set a current price** per symbol in the Holdings table — there's no live
   price feed yet (that's Phase 2), so current value/returns need a manual
   price until then.
+- **Upload a broker holdings statement** (.xlsx) — a stock holdings statement
+  or a mutual fund holdings statement export. The type is auto-detected from
+  the file's header row. These are shown separately from the transaction
+  ledger above (with the broker's own reported returns/XIRR) since a holdings
+  statement is a point-in-time snapshot with no per-trade dates to recompute
+  XIRR from correctly.
 
-Portfolio data lives in `backend/data/transactions.json` and
-`backend/data/prices.json` — plain JSON, easy to inspect, and gitignored
-since it's personal financial data.
+Portfolio data lives as plain JSON under `backend/data/` — easy to inspect,
+and gitignored since it's personal financial data.
 
 ## What's implemented
 
