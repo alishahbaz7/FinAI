@@ -15,9 +15,13 @@ The module exists because of a gap in how technical analysis is usually
 taught. Course material is generous with recognition (here are thirty
 patterns and what each one means) and silent on the two questions that
 decide whether recognition is worth anything: how often does it work, and
-does the edge survive costs. `baserate.py` answers the first for indicator
-setups. This answers the second for any symbol immediately, and is explicit
-about what it still cannot tell you.
+does the edge survive costs. `baserate.py` answers the first, for indicator
+and pattern setups alike. This answers the second for any symbol
+immediately, on the stock's own average daily range.
+
+What it still cannot tell you is reported as its own observation — and
+derived from the registry rather than written down, so the disclosure cannot
+outlive the gap it describes. See `_pattern_base_rates_available`.
 """
 
 from dataclasses import dataclass
@@ -314,15 +318,56 @@ def _cost_hurdle(bars: Sequence[Bar], indicators: IndicatorSeries) -> Optional[O
     )
 
 
+def _pattern_base_rates_available() -> bool:
+    """Does the base-rate engine actually cover candlestick patterns?
+
+    Asked of the registry rather than hard-coded, because the alternative is
+    a disclaimer with a delayed fuse: the moment someone wires pattern base
+    rates in, a fixed string would carry on insisting they do not exist. A
+    stated limitation that cannot notice it has been fixed is a lie waiting
+    for its trigger, so the capability is queried at the point of claiming
+    it is missing.
+    """
+    try:
+        from app import baserate
+
+        return any(s.get("family") == "pattern" for s in baserate.available_setups())
+    except Exception:
+        # If the registry cannot be read, claim nothing rather than claim
+        # wrongly in either direction.
+        return False
+
+
 def _standing_limits() -> Observation:
+    """What the analysis cannot do, derived from what is wired rather than
+    asserted in prose. See `_pattern_base_rates_available`."""
+    gaps = ["No verdict: no buy, sell, hold, target, or score."]
+
+    if _pattern_base_rates_available():
+        gaps.append(
+            "Pattern base rates are measured — how often each of these has worked on this "
+            "stock, against an unconditional baseline and tested for significance — but they "
+            "live on the base-rate view rather than in this reading, because they need years "
+            "of history where this chart needs months."
+        )
+    else:
+        gaps.append(
+            "No base rates for candlestick patterns, so it cannot say how often any of these "
+            "has actually worked on this stock."
+        )
+
+    gaps.append(
+        "No peer or sector context, so nothing here is comparable across industries."
+    )
+    gaps.append(
+        "And no corporate-action handling, so a bonus issue or split inside this window would "
+        "read as a fall in price that never happened."
+    )
+
     return Observation(
         "limits",
         "What this analysis deliberately does not tell you",
-        "No verdict: no buy, sell, hold, target, or score. No base rates for candlestick "
-        "patterns yet, so it cannot say how often any of these has actually worked on this "
-        "stock. No peer or sector context, so nothing here is comparable across industries. "
-        "And no corporate-action handling, so a bonus issue or split inside this window would "
-        "read as a fall in price that never happened.",
+        " ".join(gaps),
         LIMIT,
     )
 

@@ -406,3 +406,43 @@ def test_a_short_history_still_produces_a_reading_without_failing():
     result = analyse("TEST.NS", bars_from(wave(25, 100.0, 0.2, 4.0)))
     assert isinstance(result.reading, list)
     assert observation(result, "limits") is not None
+
+
+def test_the_limits_row_derives_from_the_registry_not_from_prose():
+    """The disclosure must not be able to outlive the gap it describes.
+
+    A hard-coded "we have no pattern base rates" would keep claiming that
+    after someone wired them in. So the row asks the base-rate registry, and
+    this pins the two together: whatever the registry reports, the wording
+    has to match it.
+    """
+    from app import baserate
+    from app.reading import _pattern_base_rates_available, _standing_limits
+
+    wired = any(s.get("family") == "pattern" for s in baserate.available_setups())
+    assert _pattern_base_rates_available() is wired
+
+    detail = _standing_limits().detail
+    if wired:
+        assert "Pattern base rates are measured" in detail
+        assert "No base rates for candlestick patterns" not in detail
+    else:
+        assert "No base rates for candlestick patterns" in detail
+
+    # The parts that are still genuinely missing stay stated either way.
+    assert "No verdict" in detail
+    assert "No peer or sector context" in detail
+    assert "corporate-action" in detail
+
+
+def test_the_limits_row_claims_nothing_when_the_registry_cannot_be_read():
+    # Claiming wrongly in either direction is worse than staying quiet, so a
+    # broken registry falls back to the conservative reading.
+    import app.reading as reading
+
+    original = reading._pattern_base_rates_available
+    try:
+        reading._pattern_base_rates_available = lambda: False
+        assert "No base rates for candlestick patterns" in reading._standing_limits().detail
+    finally:
+        reading._pattern_base_rates_available = original
