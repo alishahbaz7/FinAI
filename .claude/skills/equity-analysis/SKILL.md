@@ -18,6 +18,8 @@ rather than doing arithmetic in your head or from memory of a formula:
 | Candlestick patterns | `backend/app/patterns.py` | `detect(bars)` |
 | Trendlines, channels, level zones, timeframes | `backend/app/structure.py` | `trendline`, `channel`, `level_zones`, `resample` |
 | Ratios, trends, DuPont, flags | `backend/app/fundamentals.py` | `analyse(company, periods)` |
+| Has this setup ever worked here? | `backend/app/baserate.py` | `base_rates(bars)` |
+| Cross-lens observations and limits | `backend/app/reading.py` | `build_reading(...)` |
 | Everything, assembled | `backend/app/analysis.py` | `analyse(symbol, bars)` |
 
 `GET /api/fundamentals/definitions` lists every ratio with the numerator and
@@ -85,6 +87,15 @@ recognition rules: `references/candlesticks.md`.
 **A pattern is a hypothesis until the next bar votes.** Report the trigger
 level and whether price closed through it. The newest pattern is always
 pending.
+
+**Recognition is not the same as whether recognition pays.** Before quoting
+a pattern or indicator as a reason, check `base_rates(bars)` for that setup
+on that symbol. A win rate without its baseline is the easiest way to fool
+yourself, and most setups honestly return "no measurable edge". Quote the
+occurrence count, the baseline, the p-value, and whether the result survives
+costs — never the win rate alone. Note that ~60 tests run per symbol, so
+expect around three false positives from chance; a lone significant result
+deserves suspicion, one repeating across horizons deserves attention.
 
 **Indian ratio definitions differ from the textbook.** Schedule III to the
 Companies Act 2013 and SEBI LODR require specific bases:

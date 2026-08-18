@@ -284,15 +284,28 @@ def test_every_setup_runs_over_a_real_length_series():
         assert [h.horizon_days for h in result.horizons] == [5, 10, 20]
 
 
-def test_every_setup_maps_to_a_signal_the_analysis_module_emits():
+def test_every_indicator_setup_maps_to_a_signal_the_analysis_module_emits():
     from app.analysis import build_indicators, build_signals
 
     closes = [100.0 + (i % 23) for i in range(300)]
     bars = _series(closes)
     signal_names = {s.name for s in build_signals(bars, build_indicators(bars))}
 
-    for setup in available_setups():
+    indicator_setups = [s for s in available_setups() if s["family"] == "indicator"]
+    assert indicator_setups
+    for setup in indicator_setups:
         assert setup["signal_name"] in signal_names, setup["key"]
+
+
+def test_pattern_setups_name_no_signal_because_they_are_not_one():
+    # Patterns are reported in StockAnalysis.patterns, not as a Signal, so a
+    # forced mapping here would be a lie. The family field is what callers
+    # should branch on instead.
+    pattern_setups = [s for s in available_setups() if s["family"] == "pattern"]
+    assert pattern_setups
+    for setup in pattern_setups:
+        assert setup["signal_name"] is None, setup["key"]
+        assert setup["key"].startswith("pattern_")
 
 
 def test_unknown_setup_key_raises():
@@ -303,3 +316,143 @@ def test_unknown_setup_key_raises():
 def test_empty_history_raises_rather_than_returning_zeroes():
     with pytest.raises(ValueError):
         base_rates([])
+
+
+# -- candlestick pattern setups ---------------------------------------------
+
+
+def _drifting_down(n: int) -> list[tuple[float, float, float, float]]:
+    """A falling run built from bullish candles that gap down each bar.
+
+    Deliberately inert: every two-, three-, and four-bar pattern needs either
+    a colour change or an overlap somewhere, so a ramp like this establishes
+    the downtrend without contributing a pattern of its own to the bars that
+    follow it.
+    """
+    return [(140.0 - 3 * i, 141.5 - 3 * i, 139.5 - 3 * i, 141.0 - 3 * i) for i in range(n)]
+
+
+def _ohlc_series(rows) -> list[Bar]:
+    """Bars from explicit (open, high, low, close) tuples."""
+    return [
+        Bar(date=START + timedelta(days=i), open=o, high=h, low=l, close=c, volume=10_000)
+        for i, (o, h, l, c) in enumerate(rows)
+    ]
+
+
+def test_pattern_setups_are_registered_alongside_the_indicator_ones():
+    from app.baserate import PATTERN_RULES, PATTERN_SETUPS
+
+    keys = {s.key for s in SETUPS_BY_KEY.values()}
+    for rule in PATTERN_RULES:
+        assert rule.key in keys
+    assert all(s.family == "pattern" for s in PATTERN_SETUPS)
+
+
+def test_the_control_group_is_the_same_shapes_without_their_trend():
+    """`pattern_bullish_unsupported` must be disjoint from the supported rule.
+
+    The pair only means something as a comparison, so a shape leaking into
+    both would make the control useless.
+    """
+    from app.baserate import PATTERN_RULES
+
+    supported = next(r for r in PATTERN_RULES if r.key == "pattern_bullish_reversal")
+    control = next(r for r in PATTERN_RULES if r.key == "pattern_bullish_unsupported")
+
+    class _M:
+        direction = "bullish"
+        kind = "reversal"
+        confirmed = None
+
+        def __init__(self, agrees):
+            self.context_agrees = agrees
+
+    assert supported.matches(_M(True)) and not control.matches(_M(True))
+    assert control.matches(_M(False)) and not supported.matches(_M(False))
+
+
+def test_a_confirmed_pattern_setup_is_anchored_on_the_confirming_bar():
+    """The look-ahead guard, and the reason this rule needs its own anchor.
+
+    Whether a pattern confirmed is not knowable until the *next* bar closes.
+    Anchoring the occurrence on the completion bar would enter on information
+    that did not exist, which manufactures an edge out of nothing.
+    """
+    from app.baserate import PATTERN_RULES, _pattern_index
+    from app.patterns import detect
+
+    # A downtrend into a bullish engulfing, then a higher close to confirm it.
+    # The ramp candles run *against* the drift on purpose: a monotone run of
+    # bearish bars would let a four-bar Three Line Strike form across the
+    # setup and outrank the engulfing, since the longest pattern ending on a
+    # bar owns it.
+    rows = _drifting_down(14)
+    rows += [
+        (100.0, 101.0, 94.0, 95.0),    # decisive down bar
+        (94.0, 108.0, 93.0, 107.0),    # bullish engulfing completes here
+        (107.5, 113.0, 107.0, 112.0),  # confirms: closes through the trigger
+    ]
+    bars = _ohlc_series(rows)
+
+    engulfing = next(
+        (m for m in detect(bars, lookback=None) if m.name == "Bullish Engulfing"), None
+    )
+    assert engulfing is not None and engulfing.confirmed is True
+
+    index = _pattern_index(bars)
+    completion = engulfing.index
+
+    # The plain rule fires on the completion bar...
+    assert completion in index["pattern_bullish_reversal"]
+    # ...and the confirmed rule one bar later, never earlier.
+    assert completion not in index["pattern_bullish_confirmed"]
+    assert completion + 1 in index["pattern_bullish_confirmed"]
+
+    anchors = {r.key: r.anchor for r in PATTERN_RULES}
+    assert anchors["pattern_bullish_confirmed"] == "confirmation"
+    assert anchors["pattern_bullish_reversal"] == "completion"
+
+
+def test_a_confirmation_anchor_past_the_last_bar_is_dropped():
+    # A pattern confirmed by the final bar has nowhere to anchor forward, and
+    # inventing an index off the end would raise deeper in the sampler.
+    from app.baserate import _pattern_index
+
+    rows = _drifting_down(14)
+    rows += [(100.0, 101.0, 94.0, 95.0), (94.0, 108.0, 93.0, 107.0)]
+    bars = _ohlc_series(rows)
+
+    for indices in _pattern_index(bars).values():
+        assert all(0 <= i < len(bars) for i in indices)
+
+
+def test_pattern_setups_run_over_a_real_series_and_report_honestly():
+    # Occurrences are rare over a short window, so the expected outcome is
+    # "insufficient data" — which the engine must say rather than dress up a
+    # rate computed from four samples.
+    import random
+
+    random.seed(3)
+    rows, price = [], 500.0
+    for _ in range(600):
+        o = price
+        c = max(1.0, o * (1 + random.gauss(0, 0.015)))
+        rows.append((o, max(o, c) * 1.006, min(o, c) * 0.994, c))
+        price = c
+    bars = _ohlc_series(rows)
+
+    results = {r.setup: r for r in base_rates(bars)}
+    for rule_key in (k for k in results if k.startswith("pattern_")):
+        rate = results[rule_key]
+        assert rate.family == "pattern"
+        assert rate.signal_name is None
+        assert rate.note
+        assert rate.verdict in {
+            "supports",
+            "contradicts",
+            "no measurable edge",
+            "insufficient data",
+        }
+        if not rate.sufficient:
+            assert rate.verdict == "insufficient data"

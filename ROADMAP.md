@@ -195,6 +195,13 @@ covered there — it constrains distribution, not personal use.
 - A 46-ratio fundamental engine on Schedule III / SEBI LODR bases, with
   statement trends, DuPont, and flags — validated against ITC Limited's
   FY24 published ratios.
+- Base rates extended from indicator setups to candlestick patterns, with a
+  control group for the trend-context rule and a confirmation-anchored
+  variant, so the detector's own design decisions can be audited rather than
+  assumed. Occurrences are anchored on the confirming bar where confirmation
+  is required, since anchoring earlier would be look-ahead bias.
+- A cross-lens reading that states what the analysis cannot do, derived from
+  the capability registry so the disclosure cannot outlive the gap.
 
 ### Next up (Phase 2)
 

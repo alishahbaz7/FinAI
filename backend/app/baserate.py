@@ -24,11 +24,21 @@ a two-sided binomial test says a gap that size is unlikely to have arisen by
 chance from the baseline rate. Sample size and effect size both have to hold
 up.
 
-Caveat worth knowing: twelve setups times three horizons is thirty-six
-tests, so at p < 0.05 you should expect one or two false positives per symbol
-from chance alone. Treat a lone significant result across many setups with
-suspicion; treat one that repeats across horizons and across symbols as
-interesting.
+Caveat worth knowing, and it got worse: twenty setups times three horizons is
+sixty tests per symbol, so at p < 0.05 you should expect roughly three false
+positives from chance alone. Treat a lone significant result across many
+setups with suspicion; treat one that repeats across horizons and across
+symbols as interesting. The p-values here are deliberately *not* corrected
+for multiple comparisons — a Bonferroni-style adjustment would hide the
+weak-but-real alongside the spurious, and knowing how many tests produced a
+result is a better defence than silently raising the bar for all of them.
+
+Candlestick patterns are base-rated here too, not just indicator setups.
+Two of those rules exist to audit decisions made in `patterns.py` rather
+than to find a trade: a control group of the same shapes *without* the prior
+trend a reversal needs, and a variant entered on the confirming bar rather
+than on the pattern. If requiring context or waiting for confirmation does
+not beat its control, that is worth knowing about the detector.
 
 The honest consequence: most signals come back "no measurable edge". That is
 the finding, not a failure of the code.
@@ -46,6 +56,7 @@ from pydantic import BaseModel
 
 from app.indicators import bollinger_bands, macd, rsi, sma
 from app.market_data import Bar
+from app.patterns import PatternMatch, detect
 from app.sim.charges import charges_for_leg
 
 #: Below this, a "win rate" is noise dressed up as a statistic.
@@ -68,6 +79,9 @@ WARMUP_BARS = 200
 BULLISH = "bullish"
 BEARISH = "bearish"
 NEUTRAL = "neutral"
+
+INDICATOR = "indicator"
+PATTERN = "pattern"
 
 Series = list[Optional[float]]
 
@@ -108,8 +122,12 @@ class BaseRate(BaseModel):
     label: str
     description: str
     direction: str
-    #: Which `analysis.Signal` this base-rates, when it mirrors one.
+    #: Which `analysis.Signal` this base-rates, when it mirrors one. None for
+    #: pattern setups, which are reported in `StockAnalysis.patterns` rather
+    #: than as a signal.
     signal_name: Optional[str]
+    #: "indicator" or "pattern".
+    family: str = INDICATOR
 
     occurrences: int
     first_seen: Optional[date]
@@ -145,6 +163,10 @@ class _Ind:
     bb_upper: Series
     bb_lower: Series
     vol_avg20: Series
+    #: Bar indices at which each pattern rule fires, keyed by rule. Built
+    #: once because `detect` walks the whole series and is far too expensive
+    #: to call from inside a per-bar predicate.
+    pattern_hits: dict[str, frozenset[int]]
 
 
 @dataclass(frozen=True)
@@ -157,6 +179,10 @@ class Setup:
     #: Whether the condition *holds* at bar i. Edge detection is the
     #: scanner's job, so these stay simple and independently readable.
     state: Callable[[int, _Ind], bool]
+    #: "indicator" or "pattern". Exposed through the API so callers can tell
+    #: what is covered without hard-coding a list — `reading.py` uses it to
+    #: decide whether it still has to disclose a missing capability.
+    family: str = INDICATOR
 
 
 def _defined(*values: Optional[float]) -> bool:
@@ -223,6 +249,157 @@ def _volume_spike_down(i: int, ind: _Ind) -> bool:
     avg = ind.vol_avg20[i]
     bar = ind.bars[i]
     return avg is not None and avg > 0 and bar.volume >= 1.5 * avg and bar.close < bar.open
+
+
+# -- candlestick pattern setups ---------------------------------------------
+#
+# Patterns arrive from `patterns.detect` as discrete dated events rather than
+# as a condition that holds over a stretch, so the state predicate is simply
+# "did a matching pattern complete on this bar". Edge detection is a no-op
+# for an isolated hit; the one case it changes anything is the same rule
+# firing on two consecutive bars, which it collapses into one occurrence.
+# That is the conservative reading and it matches how the indicator setups
+# behave, so it is left alone.
+#
+# Two of these rules exist to test decisions made in `patterns.py` rather
+# than to find a trade, which is the point of having a base-rate engine at
+# all:
+#
+#   * `pattern_bullish_unsupported` is the control group for
+#     `pattern_bullish_reversal`. If requiring the prior trend a reversal
+#     needs is worth anything, the supported set should outperform this one.
+#     If it does not, the context rule is decoration.
+#   * `pattern_bullish_confirmed` tests whether waiting for the next session
+#     to close through the trigger earns the bar it costs you.
+
+
+@dataclass(frozen=True)
+class _PatternRule:
+    """A family of pattern matches, and where its occurrence is anchored."""
+
+    key: str
+    label: str
+    description: str
+    direction: str
+    matches: Callable[[PatternMatch], bool]
+    #: "completion" anchors the occurrence on the bar the pattern completed.
+    #: "confirmation" anchors it one bar later, because whether a pattern
+    #: confirmed is not knowable until that next bar closes. Anchoring a
+    #: confirmed-pattern setup on the completion bar would enter on
+    #: information that did not exist yet and manufacture an edge out of
+    #: look-ahead bias.
+    anchor: str = "completion"
+
+
+def _is_reversal(m: PatternMatch, direction: str, *, supported: bool) -> bool:
+    return (
+        m.direction == direction
+        and m.kind in ("reversal", "confirmation")
+        and m.context_agrees is supported
+    )
+
+
+PATTERN_RULES: tuple[_PatternRule, ...] = (
+    _PatternRule(
+        "pattern_bullish_reversal",
+        "Any bullish reversal pattern (with setup)",
+        "Any bullish reversal or confirmation pattern that formed after a decline.",
+        BULLISH,
+        lambda m: _is_reversal(m, BULLISH, supported=True),
+    ),
+    _PatternRule(
+        "pattern_bearish_reversal",
+        "Any bearish reversal pattern (with setup)",
+        "Any bearish reversal or confirmation pattern that formed after a rise.",
+        BEARISH,
+        lambda m: _is_reversal(m, BEARISH, supported=True),
+    ),
+    _PatternRule(
+        "pattern_bullish_unsupported",
+        "Bullish reversal without its setup (control)",
+        "The same shapes with no prior decline to reverse — the control group for "
+        "whether the trend-context rule earns its keep.",
+        BULLISH,
+        lambda m: _is_reversal(m, BULLISH, supported=False),
+    ),
+    _PatternRule(
+        "pattern_bullish_confirmed",
+        "Bullish reversal, entered on confirmation",
+        "A supported bullish reversal whose next session closed through its trigger, "
+        "entered on that confirming bar rather than on the pattern itself.",
+        BULLISH,
+        lambda m: _is_reversal(m, BULLISH, supported=True) and m.confirmed is True,
+        anchor="confirmation",
+    ),
+    _PatternRule(
+        "pattern_bullish_engulfing",
+        "Bullish Engulfing (with setup)",
+        "The second body swallows the first, after a decline.",
+        BULLISH,
+        lambda m: m.name == "Bullish Engulfing" and m.context_agrees,
+    ),
+    _PatternRule(
+        "pattern_bearish_engulfing",
+        "Bearish Engulfing (with setup)",
+        "The second body swallows the first, after a rise.",
+        BEARISH,
+        lambda m: m.name == "Bearish Engulfing" and m.context_agrees,
+    ),
+    _PatternRule(
+        "pattern_hammer",
+        "Hammer",
+        "Long lower shadow, small body on top, after a decline.",
+        BULLISH,
+        lambda m: m.name == "Hammer" and m.context_agrees,
+    ),
+    _PatternRule(
+        "pattern_shooting_star",
+        "Shooting Star",
+        "Long upper shadow, small body below, after a rise.",
+        BEARISH,
+        lambda m: m.name == "Shooting Star" and m.context_agrees,
+    ),
+)
+
+
+def _pattern_index(bars: Sequence[Bar]) -> dict[str, frozenset[int]]:
+    """Bar indices per pattern rule, from one pass over the whole series."""
+    matches = detect(bars, lookback=None)
+    index: dict[str, frozenset[int]] = {}
+    for rule in PATTERN_RULES:
+        hits = set()
+        for m in matches:
+            if not rule.matches(m):
+                continue
+            at = m.index + 1 if rule.anchor == "confirmation" else m.index
+            if 0 <= at < len(bars):
+                hits.add(at)
+        index[rule.key] = frozenset(hits)
+    return index
+
+
+def _pattern_state(key: str) -> Callable[[int, _Ind], bool]:
+    def state(i: int, ind: _Ind) -> bool:
+        return i in ind.pattern_hits.get(key, frozenset())
+
+    return state
+
+
+PATTERN_SETUPS: tuple[Setup, ...] = tuple(
+    Setup(
+        key=rule.key,
+        label=rule.label,
+        description=rule.description,
+        direction=rule.direction,
+        # Patterns have no counterpart in the Signal list — they are reported
+        # in `StockAnalysis.patterns`, not as a signal — so this is None
+        # rather than a forced match.
+        signal_name=None,
+        state=_pattern_state(rule.key),
+        family=PATTERN,
+    )
+    for rule in PATTERN_RULES
+)
 
 
 SETUPS: tuple[Setup, ...] = (
@@ -322,7 +499,7 @@ SETUPS: tuple[Setup, ...] = (
         signal_name="Volume",
         state=_volume_spike_down,
     ),
-)
+) + PATTERN_SETUPS
 
 SETUPS_BY_KEY = {s.key: s for s in SETUPS}
 
@@ -335,6 +512,7 @@ def available_setups() -> list[dict[str, Optional[str]]]:
             "description": s.description,
             "direction": s.direction,
             "signal_name": s.signal_name,
+            "family": s.family,
         }
         for s in SETUPS
     ]
@@ -374,6 +552,7 @@ def _indicators(bars: Sequence[Bar]) -> _Ind:
         bb_upper=bands["upper"],
         bb_lower=bands["lower"],
         vol_avg20=_rolling_volume_average(bars),
+        pattern_hits=_pattern_index(bars),
     )
 
 
@@ -594,6 +773,7 @@ def base_rates(
             description=setup.description,
             direction=setup.direction,
             signal_name=setup.signal_name,
+            family=setup.family,
             occurrences=measurable,
             first_seen=bars[hits[0]].date if hits else None,
             last_seen=bars[hits[-1]].date if hits else None,

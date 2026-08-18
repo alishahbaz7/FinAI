@@ -158,6 +158,18 @@ rates yet, no peer context, no corporate-action handling. The Method panel
 beside it records the six decisions that separate this from a screener, and
 why each one was made.
 
+**Base rates** (`baserate.py`) answer the question the signals cannot: how
+often has this actually worked *on this stock*. Setups are edge-triggered
+(RSI below 30 for fifteen sessions is one setup, not fifteen), measured
+against the unconditional behaviour of the same stock over the same window,
+tested for significance, and net of real charges. Candlestick patterns are
+covered alongside the indicator setups, including two rules that exist to
+audit the detector rather than to find a trade: a control group of the same
+shapes *without* the prior trend a reversal needs, and a variant entered on
+the confirming bar rather than on the pattern. If requiring context or
+waiting for confirmation does not beat its control, that is worth knowing.
+Most setups come back "no measurable edge" — that is the finding.
+
 Statements are posted to `POST /api/fundamentals` rather than scraped —
 Screener.in has no public API and its terms do not permit automated
 collection, so the deliberate design is a paste-or-upload path.
