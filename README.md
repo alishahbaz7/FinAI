@@ -64,6 +64,12 @@ pytest
 - **Set a current price** per symbol in the Holdings table — there's no live
   price feed yet (that's Phase 2), so current value/returns need a manual
   price until then.
+- **Analyse a ticker** on the Analysis page for charting, signals,
+  structure, and patterns.
+- **Analyse statements** on the Fundamentals page — paste the income
+  statement, balance sheet, and cash flow lines as JSON, oldest period
+  first. An ITC FY23–FY24 example is preloaded, and its output can be
+  checked against ITC's published ratios.
 - **Upload a broker holdings statement** (.xlsx) — a stock holdings statement
   or a mutual fund holdings statement export. The type is auto-detected from
   the file's header row. These are shown separately from the transaction
@@ -87,7 +93,12 @@ and gitignored since it's personal financial data.
 - Broker holdings-statement (.xlsx) import for stocks and mutual funds,
   with the statement type auto-detected from its header row.
 - Technical analysis: candlestick charting with SMA/EMA/Bollinger overlays,
-  a volume pane, RSI/MACD/ATR, and swing support/resistance levels.
+  a volume pane, RSI/MACD/ATR/OBV, fitted trendlines and channels,
+  clustered support/resistance zones with polarity flips, a multi-timeframe
+  read, and candlestick pattern recognition.
+- Fundamental analysis: 46 ratios across six families from posted
+  statements, on Indian disclosure bases, with trends, a DuPont
+  decomposition, and flags.
 
 ## Analysis
 
@@ -97,6 +108,62 @@ inputs can be explained; a vendor's "BUY" cannot. The engine reports each
 indicator with the number behind it and counts how they split — it
 deliberately stops short of a verdict, and names the disagreement when
 indicators conflict.
+
+Four lenses are assembled and kept separate, because they fail differently:
+momentum indicators, chart structure (trendlines, channels, level zones),
+candlestick patterns, and the same series read weekly and monthly. An
+oscillator can sit oversold for weeks inside an intact downtrend; a
+trendline says nothing about whether a move is stretched. Blending them
+would hide exactly the disagreements worth seeing.
+
+**Candlestick patterns** (`patterns.py`) cover the full single-, double-,
+triple- and four-bar taxonomy plus the confirmation patterns. Two things
+make it more than a badge generator. Context names the pattern rather than
+shape alone — the same candle is a Hammer after a decline and a Hanging Man
+after a rise, so a shape appearing without the trend a reversal needs is
+reported and flagged as unsupported rather than dressed up. And every
+pattern carries a trigger level with whether the next session closed
+through it, so an unconfirmed pattern reads as pending. Sizes are measured
+against ATR and against the bar's own range, never in rupees.
+
+**Market structure** (`structure.py`) fits trendlines to recent swing
+pivots (translated clear so a support line sits *under* the lows), a
+regression channel with parallel rails, and support/resistance clustered
+into zones — a price tested six times is one level, not six. A zone is
+labelled by where it sits relative to price now, which is what makes a
+change in polarity visible: a level built from lows that now caps price
+from above.
+
+**Fundamentals** (`fundamentals.py`) computes ratios on Indian disclosure
+bases, which differ from the textbook in ways that matter: turnover and
+return ratios divide by the *average* balance, inventory turnover uses
+revenue rather than COGS, and ROE is struck on profit before exceptional
+items. The tests reconcile against ITC Limited's own FY24 disclosures
+(current ratio 2.91, ROE 29.22%, inventory turnover 5.98, receivables
+turnover 24.66, net capital turnover 2.94) — an implementation checked
+against an outside reference is checked, and one checked against itself is
+not. Ratios that cannot be computed say why: an average denominator has no
+opening balance in the earliest period, and reporting zero there would be a
+fabrication.
+
+**Reading** (`reading.py`) is the section that looks *across* the four
+lenses rather than adding a fifth. It reports whether they agree, how many
+of the detected patterns actually had the prior trend a reversal needs, how
+often the next session followed through — quoted beside the unconditional
+up-day rate and explicitly labelled *not* an edge, because a win rate
+without a baseline is the easiest way to fool yourself — and what a round
+trip costs against the stock's own average daily range. It closes with what
+the analysis deliberately does not tell you: no verdict, no pattern base
+rates yet, no peer context, no corporate-action handling. The Method panel
+beside it records the six decisions that separate this from a screener, and
+why each one was made.
+
+Statements are posted to `POST /api/fundamentals` rather than scraped —
+Screener.in has no public API and its terms do not permit automated
+collection, so the deliberate design is a paste-or-upload path.
+`GET /api/fundamentals/definitions` publishes the same registry the
+computation uses, so the documented numerator cannot drift from the
+computed one.
 
 Holdings are matched to tickers in three layers, most reliable first: a
 manual override you pin, then ISIN → NSE symbol from NSE's published equity
@@ -117,11 +184,14 @@ stays self-contained and no third party learns which symbols you view.
 
 - Phase 2: broker API sync (Kite Connect / Upstox / SmartAPI) as an
   alternative to manual CSV import, plus scheduled price refresh.
-- Phase 3 (remaining): fundamentals — `yfinance` basics plus Screener.in's
-  per-company Excel export through the existing `.xlsx` pipeline. Screener
-  has no public API, so automated scraping is deliberately avoided.
+- Phase 3 (remaining): statement ingestion straight from a Screener.in
+  per-company Excel export through the existing `.xlsx` pipeline, so the
+  Fundamentals page stops needing hand-entered JSON.
+- Peer comparison: the ratio engine reads one company at a time, and a
+  ratio only means something against its sector.
 - Corporate actions (splits, bonus issues): without them, historical XIRR
-  silently misreads a 1:2 split as a 50% loss.
+  silently misreads a 1:2 split as a 50% loss, and per-share series
+  misreport a bonus issue as a fall.
 - Phase 4: forecasting engine.
 - Phase 6: React + Tauri (Windows/EXE) + Capacitor (mobile) shells around
   this same backend API.

@@ -184,6 +184,33 @@ def atr(
     return out
 
 
+def obv(closes: Sequence[float], volumes: Sequence[float]) -> Series:
+    """On-Balance Volume: a running total of volume signed by the close.
+
+    The point is divergence. Price and OBV normally rise together; when
+    price makes a new high and OBV does not, the advance is happening on
+    less participation than the one before it. That comparison is the only
+    thing OBV is good for — its absolute level is an artefact of where the
+    series happens to start, so never read it as a quantity.
+
+    An unchanged close adds nothing, following Granville's original rule.
+    """
+    _require_same_length(closes=closes, volumes=volumes)
+    if not closes:
+        return []
+
+    out: Series = [0.0]
+    for i in range(1, len(closes)):
+        previous = out[i - 1] or 0.0
+        if closes[i] > closes[i - 1]:
+            out.append(previous + volumes[i])
+        elif closes[i] < closes[i - 1]:
+            out.append(previous - volumes[i])
+        else:
+            out.append(previous)
+    return out
+
+
 def support_resistance(
     highs: Sequence[float], lows: Sequence[float], lookback: int = 60, swing: int = 5
 ) -> dict[str, list[float]]:

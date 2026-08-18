@@ -4,9 +4,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import analysis, baserates, charges, holdings, portfolio, transactions
+from app.routers import (
+    analysis,
+    baserates,
+    charges,
+    fundamentals,
+    holdings,
+    portfolio,
+    transactions,
+)
 
-app = FastAPI(title="FinAI", version="0.1.0")
+app = FastAPI(title="FinAI", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,6 +27,7 @@ app.include_router(transactions.router)
 app.include_router(portfolio.router)
 app.include_router(holdings.router)
 app.include_router(analysis.router)
+app.include_router(fundamentals.router)
 app.include_router(charges.router)
 app.include_router(baserates.router)
 

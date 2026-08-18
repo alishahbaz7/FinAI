@@ -67,13 +67,25 @@ auditable, which matters when a forecast is wrong. Every output renders as a
 
 ## 3 · Stock guidance & technical analysis
 
-- **Technical:** RSI, MACD, Bollinger Bands, support/resistance, volume-price
-  divergence, chart pattern flags — on an interactive candlestick chart.
-- **Fundamental:** P/E and P/B vs. sector median, ROE, debt-to-equity,
-  revenue/earnings growth trend, promoter holding change.
+- **Technical ✅:** RSI, MACD, Bollinger Bands, ATR, OBV volume-price
+  divergence, fitted trendlines and channels, clustered support/resistance
+  with polarity flips, the full candlestick pattern taxonomy, and a
+  multi-timeframe read — on an interactive candlestick chart.
+- **Fundamental ✅ (single company):** 46 ratios across six families on
+  Indian disclosure bases, statement trends, DuPont decomposition, and
+  flags. Reconciled against a real annual report's own disclosures.
 - **Sentiment:** Lightweight NLP over recent news headlines and analyst rating
   changes — a directional signal, clearly labeled as such.
-- **Peer view:** Same-sector comparison so numbers are read in context.
+- **Peer view:** Same-sector comparison so numbers are read in context. The
+  ratio engine reads one company at a time; until this lands, cross-sector
+  interpretation is left to the reader with the caveat stated explicitly.
+
+### Method, encoded
+
+The analysis method — Indian ratio bases, the candlestick context rule, the
+interpretation traps, and market mechanics — is written up as a skill under
+`.claude/skills/equity-analysis/`, so a written analysis and a computed one
+agree instead of drifting apart.
 
 ---
 
@@ -138,7 +150,7 @@ use only — not investment advice" label in the app regardless.
 | 0 | Scope & data-source lock-in | ~1 week | Broker API approval delays — apply on day one. |
 | 1 | **MVP: manual portfolio dashboard** ✅ | 3–4 weeks | Return-metric edge cases (partial sells, bonus, splits). |
 | 2 | Live sync & automated refresh | 3–4 weeks | Broker rate limits — build backoff from the start. |
-| 3 | Technical analysis module | 3–4 weeks | Charting library touch performance on mobile. |
+| 3 | **Technical analysis module** ✅ | 3–4 weeks | Charting library touch performance on mobile. |
 | 4 | Forecasting engine v1 (statistical) | 4–5 weeks | Overfitting the illusion of accuracy — track every prediction vs. outcome. |
 | 5 | Insights, alerts & rebalancing | 3–4 weeks | Alert fatigue — default quiet, user-tuned thresholds. |
 | 6 | Packaging: EXE, Windows, mobile | 2–3 weeks | Windows SmartScreen flags unsigned EXEs — budget for a signing cert. |
@@ -166,6 +178,23 @@ covered there — it constrains distribution, not personal use.
 - Broker holdings-statement (.xlsx) snapshot import for stocks and mutual
   funds, auto-detected by header row, shown with the broker's own reported
   returns/XIRR.
+
+### Phase 3 — what's actually built
+
+- Candlestick pattern recognition across the full taxonomy, named by the
+  trend each pattern interrupts rather than by shape alone, with a trigger
+  level and next-session confirmation on every match.
+- Market structure: trendlines fitted to recent swing pivots, a regression
+  channel, and support/resistance clustered into zones that report changes
+  in polarity.
+- Volume-price divergence via OBV, compared as accumulation rates rather
+  than levels.
+- Multi-timeframe: weekly and monthly bars rolled up from the same dailies,
+  so a disagreement between timeframes is about the market and not about
+  two data sources.
+- A 46-ratio fundamental engine on Schedule III / SEBI LODR bases, with
+  statement trends, DuPont, and flags — validated against ITC Limited's
+  FY24 published ratios.
 
 ### Next up (Phase 2)
 

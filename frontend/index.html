@@ -54,6 +54,7 @@
       <button class="nav-item" data-page="mf"><svg class="icon"><use href="#i-bank"/></svg>Mutual Funds</button>
       <button class="nav-item" data-page="transactions"><svg class="icon"><use href="#i-receipt"/></svg>Transactions</button>
       <button class="nav-item" data-page="analysis"><svg class="icon"><use href="#i-analytics"/></svg>Analysis</button>
+      <button class="nav-item" data-page="fundamentals"><svg class="icon"><use href="#i-receipt"/></svg>Fundamentals</button>
       <button class="nav-item" data-page="import"><svg class="icon"><use href="#i-upload"/></svg>Import</button>
     </div>
 
@@ -386,6 +387,18 @@
           </div>
         </div>
 
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Timeframes</span>
+            <span class="hint" style="margin:0">
+              The same bars rolled up, so a disagreement here is about the market
+            </span>
+          </div>
+          <div class="card-body">
+            <div class="tf-grid" id="anTimeframes"></div>
+          </div>
+        </div>
+
         <div class="grid-1-2">
           <div class="card">
             <div class="card-head"><span class="card-title">Signals</span></div>
@@ -396,13 +409,135 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><span class="card-title">Levels</span></div>
+            <div class="card-head"><span class="card-title">Levels &amp; Structure</span></div>
             <div class="card-body">
+              <div id="anStructure"></div>
               <div id="anLevels"></div>
               <p class="hint">
-                Recent swing highs and lows, not predictions. A level only matters
-                until price closes decisively through it.
+                Swing zones, clustered — a price tested six times is one level, not six.
+                A level only matters until price closes decisively through it, and a
+                broken one tends to start acting as the opposite.
               </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Candlestick Patterns</span>
+            <div class="toolbar-left" id="anPatternFilter"></div>
+          </div>
+          <div class="card-body">
+            <p class="hint" id="anPatternNote"></p>
+            <div id="anPatterns"></div>
+            <p class="hint">
+              Each pattern is named by the trend it interrupts, not by its shape alone —
+              the same candle is a Hammer after a fall and a Hanging Man after a rise.
+              <span class="mono">no setup</span> means the shape formed without the prior
+              trend a reversal needs. <span class="mono">pending</span> means the next
+              session has yet to close through the trigger.
+            </p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Reading</span>
+            <span class="hint" style="margin:0">What the four lenses add up to — and what they still cannot tell you</span>
+          </div>
+          <div class="card-body">
+            <div id="anReading"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Method</span>
+            <button class="btn btn-ghost btn-sm" id="anMethodToggle">Show</button>
+          </div>
+          <div class="card-body" id="anMethodBody" hidden>
+            <p class="hint" style="margin-top:0">
+              Six decisions separate this from a screener that prints a badge for every shape it
+              recognises. Each came out of reading the course material against itself.
+            </p>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">Context names a pattern, not its shape</div>
+                <div class="name-sub">
+                  A small body with a long lower shadow is a <strong>Hammer</strong> after a decline
+                  and a <strong>Hanging Man</strong> after a rise — identical geometry, opposite
+                  meaning. The course's own answer key gives both questions the same answer, so it
+                  knew; most tools ship the badge anyway. Here the shape is detected once and named
+                  by the trend it interrupts, and one that formed without that trend is marked
+                  <span class="mono">no setup</span> rather than dressed up.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">A pattern is a hypothesis until the next bar votes</div>
+                <div class="name-sub">
+                  The cheat sheet has a whole CONFIRMATIONS row because a two-bar reversal on its
+                  own is weak. Every pattern here carries a trigger level and whether the next
+                  session closed through it. The newest pattern is always <span class="mono">pending</span>,
+                  because there is no next bar yet — saying so beats treating it as a signal.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">The lenses are kept apart because they fail differently</div>
+                <div class="name-sub">
+                  Momentum can read oversold for weeks inside an intact downtrend. A trendline says
+                  nothing about whether a move is stretched. A candle is one session's argument. A
+                  daily signal against its weekly parent is a counter-trend trade whether or not it
+                  was meant as one. Blended into a single score, all of that disappears — so the
+                  four are reported separately and their disagreement is treated as the finding.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">Levels are areas, not decimals</div>
+                <div class="name-sub">
+                  A price turned back six times is one level tested six times, not six levels. Swing
+                  points are clustered into zones and labelled by where they sit relative to price
+                  <em>now</em> — which is what makes a change in polarity visible: a level built
+                  from lows that has broken and now caps price from above.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">Recognition is not the same as whether recognition pays</div>
+                <div class="name-sub">
+                  The material teaches forty questions of pattern recognition and asks not once how
+                  often a pattern works, or what trading it costs. The Reading panel above states
+                  the round-trip hurdle for this stock against its own average daily range, so a
+                  signal whose expected move is smaller than its cost is visible as such. Measured
+                  base rates for patterns — occurrences, a matched baseline, and a significance
+                  test, the way <span class="mono">baserate.py</span> already does for indicator
+                  setups — are the next step, and until they land this panel says so plainly.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-row">
+              <div>
+                <div class="name-primary">Ratios follow Indian disclosure bases</div>
+                <div class="name-sub">
+                  On the Fundamentals page: turnover and return ratios divide by the
+                  <strong>average</strong> balance rather than the closing one, inventory turnover
+                  uses revenue rather than COGS, and ROE is struck on profit before exceptional
+                  items. Those are Schedule III and SEBI LODR requirements, not preferences — the
+                  engine reconciles to ITC Limited's own published FY24 ratios to prove it.
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -416,6 +551,78 @@
             </p>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ============ Fundamentals ============ -->
+    <section class="page" id="page-fundamentals">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Fundamentals</h1>
+          <p class="page-sub">
+            Ratio analysis from reported statements, on Indian disclosure bases.
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="table-toolbar">
+            <div class="toolbar-left">
+              <button class="btn btn-primary btn-sm" id="fundRun">Analyse statements</button>
+              <button class="btn btn-outline btn-sm" id="fundExample">Load ITC FY23–FY24 example</button>
+              <button class="btn btn-ghost btn-sm" id="fundTemplate">Blank template</button>
+              <button class="btn btn-ghost btn-sm" id="fundDefs">Ratio definitions</button>
+            </div>
+          </div>
+          <p class="hint">
+            Paste statement lines as JSON — periods <strong>oldest first</strong>, since
+            ratios struck against an average balance read the previous period as their
+            opening balance. Use one consistent unit throughout (₹ crores, or ₹). Every
+            line is optional; a ratio whose inputs are missing reports why rather than
+            blocking the rest.
+          </p>
+          <textarea class="filter-input mono" id="fundInput" rows="14"
+                    spellcheck="false" aria-label="Financial statements as JSON"></textarea>
+          <p class="form-msg" id="fundMsg" role="status"></p>
+        </div>
+      </div>
+
+      <div id="fundResult" hidden>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title" id="fundTitle">Ratios</span>
+            <span class="hint" style="margin:0" id="fundNote"></span>
+          </div>
+          <div class="card-body" id="fundRatios"></div>
+        </div>
+
+        <div class="grid-1-2">
+          <div class="card">
+            <div class="card-head"><span class="card-title">Statement Trends</span></div>
+            <div class="card-body" id="fundTrends"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="card-title">DuPont — where ROE came from</span></div>
+            <div class="card-body">
+              <div id="fundDupont"></div>
+              <p class="hint">
+                ROE = net margin × asset turnover × equity multiplier. A rising ROE with a
+                flat margin and a climbing multiplier is leverage, not a better business.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span class="card-title">Flags &amp; Caveats</span></div>
+          <div class="card-body" id="fundFlags"></div>
+        </div>
+      </div>
+
+      <div class="card" id="fundDefsCard" hidden>
+        <div class="card-head"><span class="card-title">Ratio Definitions</span></div>
+        <div class="card-body" id="fundDefsBody"></div>
       </div>
     </section>
 

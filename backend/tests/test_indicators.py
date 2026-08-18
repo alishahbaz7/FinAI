@@ -6,6 +6,7 @@ from app.indicators import (
     ema,
     latest,
     macd,
+    obv,
     rsi,
     sma,
     support_resistance,
@@ -154,6 +155,31 @@ def test_atr_counts_the_gap_between_bars_not_just_the_bar_span():
     lows = [float(10 + i) for i in range(30)]
     closes = [float(10.5 + i) for i in range(30)]
     assert latest(atr(highs, lows, closes, period=14)) == pytest.approx(1.5, abs=1e-6)
+
+
+def test_obv_signs_each_bars_volume_by_the_direction_of_its_close():
+    closes = [10.0, 11.0, 10.5, 10.5, 12.0]
+    volumes = [100.0, 200.0, 300.0, 400.0, 500.0]
+    result = obv(closes, volumes)
+
+    assert result[0] == 0.0            # nothing to compare the first bar against
+    assert result[1] == 200.0          # up   -> +200
+    assert result[2] == -100.0         # down -> -300
+    assert result[3] == -100.0         # unchanged close adds nothing (Granville)
+    assert result[4] == 400.0          # up   -> +500
+
+
+def test_obv_of_a_monotone_advance_is_the_running_volume_total():
+    closes = [float(i) for i in range(1, 11)]
+    volumes = [100.0] * 10
+    # Nine up-bars after the seeded zero.
+    assert latest(obv(closes, volumes)) == pytest.approx(900.0)
+
+
+def test_obv_rejects_mismatched_lengths_and_handles_an_empty_series():
+    assert obv([], []) == []
+    with pytest.raises(ValueError):
+        obv([1.0, 2.0], [100.0])
 
 
 def test_indicators_reject_mismatched_series_lengths():

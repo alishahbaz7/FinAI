@@ -886,15 +886,38 @@ const analysis = {
   chart: null,
   volumeChart: null,
   series: {},
+  priceLines: [],
   data: null,
-  overlays: { sma_50: true, sma_200: true, ema_20: false, bollinger: false },
+  overlays: {
+    sma_50: true,
+    sma_200: true,
+    ema_20: false,
+    bollinger: false,
+    trendlines: true,
+    channel: false,
+    levels: true,
+    patterns: true,
+  },
+  // Most detected patterns lack the prior trend a reversal needs. Defaulting
+  // to the ones that have it keeps the panel readable; the toggle admits
+  // that filtering is an editorial choice rather than hiding it.
+  patternsWithSetupOnly: true,
 };
+
+// Roughly two quarters — wide enough to show the trend the indicators are
+// reading, narrow enough that individual candles and pattern markers are
+// legible. Comfortably covers the 90-session pattern window.
+const INITIAL_BARS_VISIBLE = 130;
 
 const OVERLAY_DEFS = [
   { key: "sma_50", label: "SMA 50", color: "#4d8eff" },
   { key: "sma_200", label: "SMA 200", color: "#93a3c9" },
   { key: "ema_20", label: "EMA 20", color: "#c9a34f" },
   { key: "bollinger", label: "Bollinger", color: "#7d84a0" },
+  { key: "trendlines", label: "Trendlines", color: "#e8913c" },
+  { key: "channel", label: "Channel", color: "#8f7bd8" },
+  { key: "levels", label: "Levels", color: "#6f7690" },
+  { key: "patterns", label: "Patterns", color: "#d8c05a" },
 ];
 
 function chartTheme() {
@@ -913,6 +936,8 @@ function destroyAnalysisCharts() {
   analysis.chart = null;
   analysis.volumeChart = null;
   analysis.series = {};
+  // Price lines belong to the series, which the chart took with it.
+  analysis.priceLines = [];
 }
 
 // Indicator series arrive aligned index-for-index with bars, with null where
@@ -996,6 +1021,9 @@ function renderAnalysisChart(data) {
   addLine("bb_upper", ind.bb_upper, "#7d84a0", 1, 2);
   addLine("bb_lower", ind.bb_lower, "#7d84a0", 1, 2);
 
+  drawStructure(data, theme);
+  drawPatternMarkers(data, theme);
+
   analysis.volumeChart = LightweightCharts.createChart(document.getElementById("anVolumeChart"), {
     ...base,
     rightPriceScale: {
@@ -1029,8 +1057,110 @@ function renderAnalysisChart(data) {
   sync(analysis.volumeChart, analysis.chart);
 
   applyOverlayVisibility();
-  analysis.chart.timeScale().fitContent();
-  analysis.volumeChart.timeScale().fitContent();
+
+  // Open on the recent stretch rather than fitting all 400 sessions. Fitting
+  // everything packs four candles into the width of one and crushes the
+  // pattern markers — which all sit in the last 90 sessions — into an
+  // unreadable pile at the right edge. The full history is still there to
+  // pan and zoom into; this only chooses where to start.
+  const total = data.bars.length;
+  const window = Math.min(total, INITIAL_BARS_VISIBLE);
+  const range = { from: total - window, to: total - 1 };
+  analysis.chart.timeScale().setVisibleLogicalRange(range);
+  analysis.volumeChart.timeScale().setVisibleLogicalRange(range);
+}
+
+// A fitted line is straight by construction, so two points draw it: the bar
+// it is anchored at and the last bar. Plotting it per-bar would suggest the
+// fit tracks the wiggles, which is exactly what it does not do.
+function drawStructure(data, theme) {
+  const lastDate = data.bars[data.bars.length - 1]?.date;
+  if (!lastDate) return;
+
+  const straight = (key, fromDate, fromValue, toValue, color, style = 0) => {
+    if (fromValue === null || fromValue === undefined) return;
+    const line = analysis.chart.addLineSeries({
+      color,
+      lineWidth: 2,
+      lineStyle: style,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    line.setData([
+      { time: fromDate, value: fromValue },
+      { time: lastDate, value: toValue },
+    ]);
+    analysis.series[key] = line;
+  };
+
+  const st = data.structure || {};
+  // A broken line is dashed: it is history, not a level still holding.
+  for (const [key, line] of [
+    ["tl_support", st.support_trendline],
+    ["tl_resistance", st.resistance_trendline],
+  ]) {
+    if (!line) continue;
+    straight(
+      key,
+      line.from_date,
+      line.from_value,
+      line.current_value,
+      line.kind === "support" ? theme.up : theme.down,
+      line.broken ? 2 : 0
+    );
+  }
+
+  if (st.channel) {
+    straight("ch_upper", data.bars[0].date, st.channel.upper_start, st.channel.upper_now, "#8f7bd8", 2);
+    straight("ch_lower", data.bars[0].date, st.channel.lower_start, st.channel.lower_now, "#8f7bd8", 2);
+  }
+
+  for (const zone of st.levels || []) {
+    analysis.priceLines.push(
+      analysis.series.candles.createPriceLine({
+        price: zone.price,
+        color: zone.flipped ? "#e8913c" : zone.kind === "support" ? theme.up : theme.down,
+        lineWidth: 1,
+        lineStyle: zone.flipped ? 1 : 2,
+        axisLabelVisible: true,
+        title: `${zone.touches}× ${zone.flipped ? "flipped" : zone.kind}`,
+      })
+    );
+  }
+}
+
+// Patterns are annotated on the bar that completed them, which is the whole
+// point of detecting them: a list of names beside a chart is far harder to
+// check than a marker you can look at.
+//
+// Only the newest carries a label. Patterns cluster — eight of them inside a
+// fortnight is ordinary — and eight names across a fortnight of chart width
+// overlap into a smear at any zoom level, which is strictly worse than no
+// label at all. Arrows never do that: bearish above the bar, bullish below,
+// so a run of one-sided signals reads as exactly that. The panel below names
+// every one of them.
+function drawPatternMarkers(data, theme) {
+  const shown = visiblePatterns(data);
+  analysis.series.candles.setMarkers(
+    shown
+      .slice()
+      .reverse()
+      .map((p, i) => ({
+        time: p.date,
+        position: p.direction === "bearish" ? "aboveBar" : "belowBar",
+        color:
+          p.direction === "bullish" ? theme.up : p.direction === "bearish" ? theme.down : "#8f96ad",
+        shape: p.direction === "bearish" ? "arrowDown" : "arrowUp",
+        // `shown` is newest-first and reversed for the chart, so the newest
+        // is the last entry.
+        text: i === shown.length - 1 ? p.name : "",
+      }))
+  );
+}
+
+function visiblePatterns(data) {
+  const all = data.patterns || [];
+  return analysis.patternsWithSetupOnly ? all.filter((p) => p.context_agrees) : all;
 }
 
 function applyOverlayVisibility() {
@@ -1041,6 +1171,23 @@ function applyOverlayVisibility() {
   show("ema_20", analysis.overlays.ema_20);
   show("bb_upper", analysis.overlays.bollinger);
   show("bb_lower", analysis.overlays.bollinger);
+  show("tl_support", analysis.overlays.trendlines);
+  show("tl_resistance", analysis.overlays.trendlines);
+  show("ch_upper", analysis.overlays.channel);
+  show("ch_lower", analysis.overlays.channel);
+
+  for (const line of analysis.priceLines) {
+    line.applyOptions({
+      lineWidth: analysis.overlays.levels ? 1 : 0,
+      axisLabelVisible: Boolean(analysis.overlays.levels),
+    });
+  }
+
+  if (analysis.series.candles && analysis.data) {
+    analysis.overlays.patterns
+      ? drawPatternMarkers(analysis.data, chartTheme())
+      : analysis.series.candles.setMarkers([]);
+  }
 }
 
 function renderOverlayToggles() {
@@ -1107,24 +1254,215 @@ function renderAnalysis(data) {
     )
     .join("");
 
-  const levelRows = [
-    ...data.resistance.map((v) => ({ label: "Resistance", value: v, cls: "loss" })),
-    ...data.support.map((v) => ({ label: "Support", value: v, cls: "gain" })),
-  ];
-  document.getElementById("anLevels").innerHTML = levelRows.length
-    ? levelRows
-        .map(
-          (l) => `
+  renderReading(data);
+  renderTimeframes(data);
+  renderStructurePanel(data);
+  renderLevels(data);
+  renderPatternFilter();
+  renderPatterns(data);
+
+  renderOverlayToggles();
+  renderAnalysisChart(data);
+}
+
+// An observation is not a signal: a signal is one measure's read, this looks
+// across measures and names a tension, a quality problem, or a limit. The
+// limit rows are the ones most worth keeping — a tool that never says what
+// it cannot do is the one you end up trusting too far.
+const OBSERVATION_KIND = {
+  agreement: { label: "agree", cls: "chip-good" },
+  conflict: { label: "conflict", cls: "chip-warn" },
+  quality: { label: "quality", cls: "" },
+  cost: { label: "cost", cls: "chip-warn" },
+  limit: { label: "limit", cls: "chip-bad" },
+};
+
+function renderReading(data) {
+  const rows = data.reading || [];
+  const host = document.getElementById("anReading");
+  if (!rows.length) {
+    host.innerHTML = '<p class="hint">Not enough history to read across the lenses yet.</p>';
+    return;
+  }
+  host.innerHTML = rows
+    .map((o) => {
+      const kind = OBSERVATION_KIND[o.kind] || { label: o.kind, cls: "" };
+      return `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">
+            ${esc(o.title)}
+            <span class="chip-mini ${kind.cls}">${esc(kind.label)}</span>
+          </div>
+          <div class="name-sub">${esc(o.detail)}</div>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function renderTimeframes(data) {
+  const cls = (trend) =>
+    trend === "uptrend" ? "gain" : trend === "downtrend" ? "loss" : "muted";
+  document.getElementById("anTimeframes").innerHTML = (data.timeframes || [])
+    .map(
+      (t) => `
+      <div class="tf-cell">
+        <div class="tf-label">${esc(t.label)}</div>
+        <div class="tf-trend ${cls(t.trend)}">${esc(t.trend)}</div>
+        <div class="tf-detail">${esc(t.detail)}</div>
+      </div>`
+    )
+    .join("");
+}
+
+function renderStructurePanel(data) {
+  const st = data.structure || {};
+  const rows = [];
+
+  for (const line of [st.support_trendline, st.resistance_trendline]) {
+    if (!line || line.touches < 2) continue;
+    const state = line.broken
+      ? `broken ${fmtDate(line.break_date)}`
+      : `intact · ${line.touches} touches`;
+    rows.push(`
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">${esc(line.kind === "support" ? "Support" : "Resistance")} trendline</div>
+          <div class="name-sub">${esc(state)} · slope ${line.slope_pct_per_bar > 0 ? "+" : ""}${line.slope_pct_per_bar}%/session</div>
+        </div>
+        <div class="panel-right">
+          <div class="panel-right-mono ${line.broken ? "muted" : line.kind === "support" ? "gain" : "loss"}">
+            ${money(line.current_value)}
+          </div>
+          <div class="name-sub ${signClass(line.distance_pct)}">${pct(line.distance_pct)}</div>
+        </div>
+      </div>`);
+  }
+
+  if (st.channel) {
+    const c = st.channel;
+    rows.push(`
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">${esc(c.direction[0].toUpperCase() + c.direction.slice(1))} channel</div>
+          <div class="name-sub">${c.width_pct}% wide · price ${c.position_pct}% of the way up</div>
+        </div>
+        <div class="panel-right">
+          <div class="panel-right-mono">${money(c.lower_now)} – ${money(c.upper_now)}</div>
+        </div>
+      </div>`);
+  }
+
+  document.getElementById("anStructure").innerHTML = rows.join("");
+}
+
+function renderLevels(data) {
+  const zones = data.structure?.levels || [];
+  if (!zones.length) {
+    // Fall back to the raw swing lists when nothing clustered.
+    const raw = [
+      ...data.resistance.map((v) => ({ label: "Resistance", value: v, cls: "loss" })),
+      ...data.support.map((v) => ({ label: "Support", value: v, cls: "gain" })),
+    ];
+    document.getElementById("anLevels").innerHTML = raw.length
+      ? raw
+          .map(
+            (l) => `
         <div class="panel-row">
           <div class="name-primary ${l.cls}">${l.label}</div>
           <div class="panel-right-mono">${money(l.value)}</div>
         </div>`
-        )
-        .join("")
-    : '<p class="hint">No clear swing levels in this window.</p>';
+          )
+          .join("")
+      : '<p class="hint">No clear swing levels in this window.</p>';
+    return;
+  }
 
-  renderOverlayToggles();
-  renderAnalysisChart(data);
+  document.getElementById("anLevels").innerHTML = zones
+    .map(
+      (z) => `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary ${z.flipped ? "warn" : z.kind === "support" ? "gain" : "loss"}">
+            ${esc(z.kind === "support" ? "Support" : "Resistance")}
+            <span class="chip-mini">${z.touches}×</span>
+            ${z.flipped ? '<span class="chip-mini chip-warn">flipped</span>' : ""}
+          </div>
+          <div class="name-sub">${esc(z.note)}</div>
+        </div>
+        <div class="panel-right">
+          <div class="panel-right-mono">${money(z.price)}</div>
+          <div class="name-sub ${signClass(z.distance_pct)}">${pct(z.distance_pct)}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+function renderPatternFilter() {
+  const host = document.getElementById("anPatternFilter");
+  const only = analysis.patternsWithSetupOnly;
+  host.innerHTML = `
+    <button class="btn btn-sm ${only ? "btn-outline" : "btn-ghost"}" id="anPatternToggle">
+      ${only ? "With a valid setup" : "All detected"}
+    </button>`;
+  document.getElementById("anPatternToggle").addEventListener("click", () => {
+    analysis.patternsWithSetupOnly = !analysis.patternsWithSetupOnly;
+    renderPatternFilter();
+    renderPatterns(analysis.data);
+    applyOverlayVisibility();
+  });
+}
+
+function renderPatterns(data) {
+  const total = (data.patterns || []).length;
+  const shown = visiblePatterns(data);
+  // The backend note describes everything detected; say plainly how much of
+  // that the list below is showing, and how much of it the chart marks.
+  const filterNote = analysis.patternsWithSetupOnly
+    ? ` Showing the ${shown.length} with a valid setup; the chart arrows mark them, naming only the newest.`
+    : ` Showing all ${total}; the chart arrows mark them, naming only the newest.`;
+  document.getElementById("anPatternNote").textContent = (data.pattern_note || "") + filterNote;
+
+  if (!shown.length) {
+    document.getElementById("anPatterns").innerHTML =
+      '<p class="hint">No patterns to show with the current filter.</p>';
+    return;
+  }
+
+  const badge = (p) => {
+    if (p.confirmed === true) return '<span class="chip-mini chip-good">confirmed</span>';
+    if (p.confirmed === false) return '<span class="chip-mini chip-bad">failed</span>';
+    return '<span class="chip-mini">pending</span>';
+  };
+
+  document.getElementById("anPatterns").innerHTML = shown
+    .map(
+      (p) => `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary ${directionClass(p.direction)}">
+            ${esc(p.name)}
+            <span class="chip-mini">${esc(p.kind)}</span>
+            ${badge(p)}
+            ${p.context_agrees ? "" : '<span class="chip-mini chip-warn">no setup</span>'}
+          </div>
+          <div class="name-sub">${esc(p.detail)}</div>
+          <div class="name-sub muted">
+            ${fmtDate(p.date)} · ${p.bars_spanned} bar${p.bars_spanned === 1 ? "" : "s"} ·
+            ${esc(p.context)}${
+              isNum(p.volume_ratio) ? ` · ${p.volume_ratio.toFixed(1)}× avg volume` : ""
+            }
+          </div>
+        </div>
+        <div class="panel-right">
+          ${isNum(p.trigger) ? `<div class="panel-right-mono">${money(p.trigger)}</div>` : ""}
+          <div class="name-sub muted">${isNum(p.trigger) ? "trigger" : ""}</div>
+        </div>
+      </div>`
+    )
+    .join("");
 }
 
 async function runAnalysis(symbol, { refresh = false } = {}) {
@@ -1194,6 +1532,12 @@ async function loadAnalysisHoldings() {
   }
 }
 
+document.getElementById("anMethodToggle").addEventListener("click", (e) => {
+  const body = document.getElementById("anMethodBody");
+  body.hidden = !body.hidden;
+  e.target.textContent = body.hidden ? "Show" : "Hide";
+});
+
 document.getElementById("analysisRun").addEventListener("click", () =>
   runAnalysis(document.getElementById("analysisSymbol").value)
 );
@@ -1213,6 +1557,293 @@ document.getElementById("analysisSymbol").addEventListener("keydown", (e) => {
 document.getElementById("themeToggle").addEventListener("click", () => {
   if (analysis.data) setTimeout(() => renderAnalysisChart(analysis.data), 0);
 });
+
+/* ==========================================================================
+   Fundamentals
+   ========================================================================== */
+
+// ITC Limited FY23/FY24 standalone, from its Report and Accounts 2024. Shipped
+// as the example because the ratios it produces can be checked against the
+// ones ITC discloses in that same document — a worked example you can verify
+// beats a plausible-looking one you cannot.
+const ITC_EXAMPLE = {
+  company: "ITC Limited (₹ crores, standalone)",
+  periods: [
+    {
+      label: "FY23",
+      revenue: 70251.28,
+      gross_revenue: 69480.89,
+      other_income: 2437.61,
+      cogs: 33088.19,
+      employee_cost: 3569.46,
+      other_expenses: 9649.16,
+      depreciation: 1662.73,
+      finance_cost: 41.81,
+      exceptional_items: 72.87,
+      tax_expense: 5997.1,
+      net_profit: 18753.31,
+      current_assets: 35203.44,
+      current_liabilities: 12415.62,
+      inventory: 10593.9,
+      trade_receivables: 2321.33,
+      trade_payables: 4351.26,
+      cash: 3831.26,
+      total_assets: 82261.74,
+      total_equity: 67593.8,
+      borrowings: 4.54,
+      lease_liabilities: 320.13,
+    },
+    {
+      label: "FY24",
+      revenue: 70105.29,
+      gross_revenue: 69446.2,
+      other_income: 3538.28,
+      cogs: 31646.58,
+      employee_cost: 3732.23,
+      other_expenses: 10247.87,
+      depreciation: 1647.82,
+      finance_cost: 45.73,
+      exceptional_items: -7.57,
+      tax_expense: 5893.8,
+      net_profit: 20421.97,
+      current_assets: 36070.67,
+      current_liabilities: 12415.61,
+      inventory: 12631.51,
+      trade_receivables: 3311.45,
+      trade_payables: 4489.55,
+      cash: 6217.69,
+      total_assets: 87327.6,
+      total_equity: 72233.3,
+      borrowings: 3.28,
+      lease_liabilities: 308.69,
+      shares_outstanding: 1248.47,
+      price: 430.0,
+      dividend_per_share: 13.75,
+    },
+  ],
+};
+
+const FUND_TEMPLATE = {
+  company: "Company Name (₹ crores)",
+  periods: [
+    { label: "FY23", revenue: null, cogs: null, total_equity: null },
+    { label: "FY24", revenue: null, cogs: null, total_equity: null },
+  ],
+};
+
+function fundSetInput(payload) {
+  document.getElementById("fundInput").value = JSON.stringify(payload, null, 2);
+}
+
+function trendClass(trend) {
+  if (trend === "improving") return "gain";
+  if (trend === "deteriorating") return "loss";
+  return "muted";
+}
+
+function fmtRatio(value, unit) {
+  if (!isNum(value)) return "—";
+  if (unit === "%") return `${value.toFixed(2)}%`;
+  if (unit === "days") return `${value.toFixed(0)}d`;
+  return `${value.toFixed(2)}×`;
+}
+
+function renderFundamentals(report) {
+  document.getElementById("fundResult").hidden = false;
+  document.getElementById("fundTitle").textContent = report.company;
+  document.getElementById("fundNote").textContent = report.note;
+
+  const byFamily = new Map();
+  for (const r of report.ratios) {
+    if (!byFamily.has(r.family)) byFamily.set(r.family, []);
+    byFamily.get(r.family).push(r);
+  }
+
+  const header = report.periods.map((p) => `<th>${esc(p)}</th>`).join("");
+  document.getElementById("fundRatios").innerHTML = [...byFamily.entries()]
+    .map(
+      ([family, rows]) => `
+      <h3 class="section-title">${esc(family)}</h3>
+      <div class="table-scroll">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Ratio</th>
+              <th>Numerator ÷ Denominator</th>
+              ${header}
+              <th>Change</th>
+              <th>Trend</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map(
+                (r) => `
+              <tr>
+                <td class="name-cell">
+                  <div class="name-primary">${esc(r.name)}</div>
+                  ${r.note ? `<div class="name-sub">${esc(r.note)}</div>` : ""}
+                </td>
+                <td class="name-cell name-sub">${esc(r.numerator)} ÷ ${esc(r.denominator)}</td>
+                ${r.values
+                  .map(
+                    (v) =>
+                      `<td class="mono" ${
+                        v.reason ? `title="${esc(v.reason)}"` : ""
+                      }>${isNum(v.value) ? fmtRatio(v.value, r.unit) : '<span class="muted">—</span>'}</td>`
+                  )
+                  .join("")}
+                <td class="mono">${isNum(r.change) ? fmtRatio(r.change, r.unit) : "—"}</td>
+                <td class="${trendClass(r.trend)}">${esc(r.trend)}</td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>`
+    )
+    .join("");
+
+  // Across two periods the span is one year, so CAGR and total change are the
+  // same number — printing both just says it twice.
+  const showCagr = report.periods.length > 2;
+  document.getElementById("fundTrends").innerHTML = report.line_trends
+    .map(
+      (t) => `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">${esc(t.name)}</div>
+          <div class="name-sub">
+            ${isNum(t.first) ? money(t.first) : "—"} → ${isNum(t.latest) ? money(t.latest) : "—"}
+            ${t.note ? `<br>${esc(t.note)}` : ""}
+          </div>
+        </div>
+        <div class="panel-right">
+          <div class="panel-right-mono ${signClass(t.change_pct)}">${pct(t.change_pct)}</div>
+          <div class="name-sub muted">${
+            showCagr && isNum(t.cagr_pct) ? `${t.cagr_pct.toFixed(2)}% CAGR` : ""
+          }</div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  document.getElementById("fundDupont").innerHTML = report.dupont
+    .map((d) =>
+      isNum(d.roe_pct)
+        ? `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">${esc(d.period)}</div>
+          <div class="name-sub">
+            ${d.net_margin_pct.toFixed(2)}% margin × ${d.asset_turnover.toFixed(3)} turnover
+            × ${d.equity_multiplier.toFixed(3)} leverage
+          </div>
+        </div>
+        <div class="panel-right-mono">${d.roe_pct.toFixed(2)}%</div>
+      </div>`
+        : `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary muted">${esc(d.period)}</div>
+          <div class="name-sub">${esc(d.note || "not computable")}</div>
+        </div>
+        <div class="panel-right-mono muted">—</div>
+      </div>`
+    )
+    .join("");
+
+  const severityClass = (s) => (s === "risk" ? "chip-bad" : s === "watch" ? "chip-warn" : "");
+  document.getElementById("fundFlags").innerHTML = report.flags
+    .map(
+      (f) => `
+      <div class="panel-row">
+        <div>
+          <div class="name-primary">
+            <span class="chip-mini ${severityClass(f.severity)}">${esc(f.severity)}</span>
+            ${esc(f.title)}
+          </div>
+          <div class="name-sub">${esc(f.detail)}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+async function runFundamentals() {
+  const msg = document.getElementById("fundMsg");
+  let payload;
+  try {
+    payload = JSON.parse(document.getElementById("fundInput").value || "{}");
+  } catch (err) {
+    msg.textContent = `That is not valid JSON: ${err.message}`;
+    msg.className = "form-msg err";
+    return;
+  }
+
+  msg.textContent = "Computing…";
+  msg.className = "form-msg";
+  try {
+    const report = await api("/fundamentals", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderFundamentals(report);
+    msg.textContent = "";
+    msg.className = "form-msg";
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.className = "form-msg err";
+    document.getElementById("fundResult").hidden = true;
+  }
+}
+
+async function showRatioDefinitions() {
+  const card = document.getElementById("fundDefsCard");
+  if (!card.hidden) {
+    card.hidden = true;
+    return;
+  }
+  const defs = await api("/fundamentals/definitions").catch(() => null);
+  if (!defs) return;
+
+  document.getElementById("fundDefsBody").innerHTML = Object.entries(defs)
+    .map(
+      ([family, rows]) => `
+      <h3 class="section-title">${esc(family)}</h3>
+      <div class="table-scroll">
+        <table class="data">
+          <thead>
+            <tr><th>Ratio</th><th>Numerator</th><th>Denominator</th><th>Better</th></tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map(
+                (r) => `
+              <tr>
+                <td class="name-cell">
+                  <div class="name-primary">${esc(r.name)}</div>
+                  ${r.note ? `<div class="name-sub">${esc(r.note)}</div>` : ""}
+                </td>
+                <td class="name-cell name-sub">${esc(r.numerator)}</td>
+                <td class="name-cell name-sub">${esc(r.denominator)}</td>
+                <td class="name-sub">${esc(r.better)}</td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>`
+    )
+    .join("");
+  card.hidden = false;
+}
+
+fundSetInput(ITC_EXAMPLE);
+document.getElementById("fundRun").addEventListener("click", runFundamentals);
+document.getElementById("fundExample").addEventListener("click", () => fundSetInput(ITC_EXAMPLE));
+document.getElementById("fundTemplate").addEventListener("click", () => fundSetInput(FUND_TEMPLATE));
+document.getElementById("fundDefs").addEventListener("click", showRatioDefinitions);
 
 /* ==========================================================================
    Boot
